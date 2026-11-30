@@ -47,9 +47,9 @@ body {
   user-select: none;
 }
 
-/* Num console não há mouse na tela, a não ser que alguém mexa nele. */
-body.hide-cursor,
-body.hide-cursor * {
+/* Num console não há mouse na tela, a não ser que alguém mexa nele (cursor.ts troca a classe). */
+html.playzin-hide-cursor,
+html.playzin-hide-cursor * {
   cursor: none !important;
 }
 

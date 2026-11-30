@@ -7,6 +7,7 @@ import type {
   LauncherToGameMessage,
   Profile,
 } from '@playzin/shared';
+import { watchCursor } from './cursor';
 import { PlaytimeTracker } from './playtime';
 import { blobToBase64, captureFrame, CaptureError } from './screenshot';
 import { QuickMenu } from './ui/quick-menu';
@@ -115,6 +116,7 @@ export class GameFrame {
     if (profileId) this.playtime.start(profileId, cartridge.manifest.id, cartridge.manifest.name);
     this.frame.onload = () => {
       this.attachKeyboard();
+      watchCursor(this.frame.contentWindow);
       this.playtime.watchWindow(this.frame.contentWindow);
       this.onGameWindow(this.frame.contentWindow);
       // Jogos sem o SDK nunca mandam "ready": mostramos mesmo assim.

@@ -94,6 +94,14 @@ install -m 644 "$REL_DIR/scripts/pi/files/50-playzin-udisks.rules" /etc/polkit-1
 install -m 644 "$REL_DIR/scripts/pi/files/50-playzin-network.rules" /etc/polkit-1/rules.d/50-playzin-network.rules
 install -m 644 "$REL_DIR/scripts/pi/files/50-playzin-power.rules" /etc/polkit-1/rules.d/50-playzin-power.rules
 
+step "Chromium: nunca oferecer tradução"
+# Política do Chromium (vale para qualquer versão; a flag --disable-features=Translate nem sempre
+# basta). O pacote do Chromium lê uma das duas pastas, conforme a versão do Raspberry Pi OS.
+for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
+  install -d -m 755 "$dir"
+  install -m 644 "$REL_DIR/scripts/pi/files/chromium-policy.json" "$dir/playzin.json"
+done
+
 step "Bluetooth (permissão para o console parear controles)"
 install -m 644 "$REL_DIR/scripts/pi/files/playzin-bluetooth.conf" /etc/dbus-1/system.d/playzin-bluetooth.conf
 rfkill unblock bluetooth 2>/dev/null || true

@@ -1,5 +1,6 @@
 import type { CartridgeInfo } from '@playzin/shared';
 import { DaemonConnection } from './connection';
+import { watchCursor } from './cursor';
 import { GameFrame } from './game-frame';
 import { Library } from './library';
 import { ConsoleStore } from './store';
@@ -292,10 +293,5 @@ try {
   /* sem sessionStorage */
 }
 
-// ---- Cursor: escondido, a não ser que alguém mexa no mouse ----
-let cursorTimer: number | undefined;
-window.addEventListener('mousemove', () => {
-  document.body.classList.remove('hide-cursor');
-  window.clearTimeout(cursorTimer);
-  cursorTimer = window.setTimeout(() => document.body.classList.add('hide-cursor'), 2500);
-});
+// ---- Cursor: escondido, a não ser que alguém mexa num mouse de verdade (ver cursor.ts) ----
+watchCursor(window);

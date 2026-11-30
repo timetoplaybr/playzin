@@ -11,14 +11,18 @@ done
 
 CHROMIUM="$(command -v chromium || command -v chromium-browser)"
 
+# Idioma pt-BR (o Raspberry Pi OS vem em inglês): com a página e o Chromium no mesmo idioma, ele
+# não oferece tradução. A política instalada pelo setup.sh (TranslateEnabled) desliga de vez.
 exec "$CHROMIUM" \
   --kiosk \
+  --lang=pt-BR \
+  --accept-lang=pt-BR,pt \
   --ozone-platform=wayland \
   --noerrdialogs \
   --disable-infobars \
   --no-first-run \
   --disable-session-crashed-bubble \
-  --disable-features=Translate,MediaRouter \
+  --disable-features=Translate,TranslateUI,MediaRouter \
   --check-for-update-interval=31536000 \
   --autoplay-policy=no-user-gesture-required \
   --ignore-gpu-blocklist \
