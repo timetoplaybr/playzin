@@ -513,8 +513,19 @@ bolinha no ícone de Configurações), mas **só instala com a confirmação na 
   o `update-guard.sh` (que roda antes de cada início do serviço) volta para a anterior depois de 3
   tentativas.
 - Saves, perfis, capturas e configurações ficam em `/var/lib/playzin` e não são tocados.
-- Muda só o Playzin (`/opt/playzin`). Mudanças no sistema (serviços do systemd, polkit, pacotes do
-  Raspberry Pi OS) continuam pelo `setup.sh`.
+- **Programas e configurações do sistema também chegam pela atualização** (pacotes do Raspberry Pi
+  OS, serviços do systemd, polkit, como o PipeWire do som). Essa parte fica em
+  `scripts/pi/system-setup.sh`, o mesmo script que o `setup.sh` usa na instalação. Ao instalar, antes
+  de trocar de versão, o daemon pede o **serviço de manutenção** (`playzin-system.service`, que roda
+  como root). O serviço confere de novo a assinatura do pacote, com a chave guardada em
+  `/etc/playzin` (que o usuário do console não altera), e só então roda o `system-setup.sh` daquela
+  versão. Assim, só código assinado roda como root. Se nada mudou na parte de sistema, o passo leva
+  um segundo; se há programas novos, a TV mostra "Preparando o sistema…" e a tela reinicia no fim.
+  Se falhar (sem internet, por exemplo), nada muda: o console continua na versão atual e mostra o
+  erro, e dá para tentar de novo. O que o serviço fez fica em `journalctl -u playzin-system`.
+- Consoles instalados antes do serviço de manutenção precisam rodar o `setup.sh` **uma última vez**:
+  é ele que instala o serviço. Depois disso, nenhuma atualização pede o setup de novo. O driver
+  xpadneo (controles de Xbox) é a exceção: ele é compilado no Pi e continua só no `setup.sh`.
 
 **Publicar uma versão** (GitHub Actions, `.github/workflows/release.yml`):
 

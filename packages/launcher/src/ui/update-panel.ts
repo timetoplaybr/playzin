@@ -125,7 +125,9 @@ export class UpdatePanel {
         `<div class="upd-bar"><span style="width:${pct}%"></span></div>` +
         `<p class="muted">Pode continuar usando o console enquanto isso.</p>`;
     } else if (s.phase === 'installing') {
-      body = `<p class="upd-status"><span class="mini-spinner"></span>Instalando…</p>`;
+      body =
+        `<p class="upd-status"><span class="mini-spinner"></span>Instalando o Playzin ${escapeHtml(s.available?.version ?? '')}…</p>` +
+        `<p class="muted">${escapeHtml(s.step ?? 'Começando…')} Não desligue o console.</p>`;
     } else if (s.phase === 'ready' && s.available) {
       body =
         `<p class="upd-status ok">${icons.cartridge}Playzin ${escapeHtml(s.available.version)} baixado e conferido${size}</p>${notes}` +

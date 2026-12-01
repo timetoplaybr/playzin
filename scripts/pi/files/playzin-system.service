@@ -1,0 +1,14 @@
+[Unit]
+Description=Playzin: parte de sistema das atualizações (pacotes e configurações, só de versões assinadas)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Roda como root, uma vez por pedido (o daemon pede ao instalar uma versão nova).
+Type=oneshot
+ExecStart=/usr/bin/node /usr/local/lib/playzin/system-agent.mjs
+# Instalar programas no Pi pode demorar (baixar e configurar pacotes).
+TimeoutStartSec=30min
+# /var/lib/playzin-system: cópia conferida do pacote, resultado e última parte de sistema aplicada.
+StateDirectory=playzin-system
+StateDirectoryMode=0755

@@ -1,0 +1,14 @@
+// Permite que o usuário "playzin" (que roda o daemon) peça duas coisas ao systemd, e nada além:
+// - iniciar o serviço de manutenção (playzin-system.service), que aplica a parte de sistema de uma
+//   atualização. Quem decide o que roda é o serviço: ele só aceita pacotes com a assinatura do
+//   Playzin, conferida com a chave guardada em /etc/playzin (que o usuário playzin não altera);
+// - reiniciar a tela (playzin-kiosk.service), para o Chromium passar a usar programas novos.
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "playzin") return polkit.Result.NOT_HANDLED;
+  if (action.id !== "org.freedesktop.systemd1.manage-units") return polkit.Result.NOT_HANDLED;
+  var unit = action.lookup("unit");
+  var verb = action.lookup("verb");
+  if (unit === "playzin-system.service" && verb === "start") return polkit.Result.YES;
+  if (unit === "playzin-kiosk.service" && verb === "restart") return polkit.Result.YES;
+  return polkit.Result.NOT_HANDLED;
+});

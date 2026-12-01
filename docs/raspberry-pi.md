@@ -136,9 +136,13 @@ Consoles instalados antes da atualização pelo Wi-Fi precisam rodar o `setup.sh
 passar para esse formato (ele também atualiza os serviços do systemd). O setup avisa quais pastas
 da instalação antiga sobraram em `/opt/playzin`; elas não são mais usadas e podem ser apagadas.
 
-O **som pelo Bluetooth** (volume, saída de som e fones) também precisa do `setup.sh` **uma vez**:
-ele instala o PipeWire, que a atualização pelo Wi-Fi não instala (ela só troca o código). Sem isso,
-Configurações → Volume mostra "Falta o PipeWire" e o resto do console funciona normalmente.
+**Uma última vez:** consoles instalados antes do serviço de manutenção precisam rodar o `setup.sh`
+mais uma vez. Ele instala esse serviço, e com ele as atualizações pelo Wi-Fi passam a trazer também
+programas e configurações do sistema (o PipeWire do som, por exemplo). Depois disso, ninguém precisa
+rodar o setup de novo para atualizar. Até lá, Configurações → Volume mostra "Falta o PipeWire" e o
+resto do console funciona normalmente.
+
+Para ver o que o serviço de manutenção fez numa atualização: `journalctl -u playzin-system`.
 
 ## O que vale testar com atenção
 
@@ -175,7 +179,8 @@ São os itens que o README ainda marca como não testados no hardware:
    journalctl -u playzin-daemon | grep som
    ```
    O fone deve aparecer em "Sinks". Se aparecer "Pareado, mas o som pelo Bluetooth não está
-   funcionando", o PipeWire não está rodando: rode o `setup.sh` de novo e reinicie.
+   funcionando", o PipeWire não está rodando: veja `journalctl -u playzin-system` (a atualização
+   instala ele) e, se preciso, rode o `setup.sh` de novo e reinicie.
 6. **Desligar e reiniciar** pelo ícone Desligar da tela inicial: a TV fica sem sinal (desligar)
    ou o console volta sozinho para o menu (reiniciar). Se aparecer um aviso de permissão,
    confira se existe `/etc/polkit-1/rules.d/50-playzin-power.rules`.

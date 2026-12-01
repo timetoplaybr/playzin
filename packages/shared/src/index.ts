@@ -306,6 +306,8 @@ export interface UpdateState {
   available: UpdateRelease | null;
   /** 0–1 enquanto baixa. */
   progress: number;
+  /** O que está acontecendo agora, durante a instalação (ex.: "Preparando o sistema…"). */
+  step: string | null;
   lastCheckedAt: string | null;
   /** Último erro (rede, assinatura, espaço...), para mostrar na tela. */
   error: string | null;

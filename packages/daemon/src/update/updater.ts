@@ -30,7 +30,26 @@ export interface UpdaterOptions {
   appRoot: string;
   /** Tempo para a TV conectar depois de instalar (padrão 2 min; menor só em testes). */
   trialMs?: number;
+  /** Serviço de manutenção (root): aplica a parte de sistema da versão nova antes de trocar. */
+  system?: SystemAgentOptions;
 }
+
+export interface SystemAgentOptions {
+  /** O serviço existe neste console? (Instalado pelo setup.sh a partir desta versão.) */
+  unitFile: string;
+  /** Resultado que o serviço grava (o daemon só lê). */
+  resultFile: string;
+  /** Comando do systemctl (nos testes, um substituto). */
+  systemctl: string[];
+}
+
+const DEFAULT_SYSTEM: SystemAgentOptions = {
+  unitFile: '/etc/systemd/system/playzin-system.service',
+  resultFile: '/var/lib/playzin-system/result.json',
+  systemctl: ['systemctl'],
+};
+/** Instalar programas no Pi pode demorar: o serviço tem até 30 min (TimeoutStartSec). */
+const SYSTEM_TIMEOUT_MS = 31 * 60_000;
 
 /** O latest.json publicado junto de cada versão. */
 interface Manifest extends UpdateRelease {
@@ -59,7 +78,9 @@ export class UpdateError extends Error {
  *
  * 1. Procura: baixa o latest.json e confere a assinatura (ed25519) antes de mostrar a versão.
  * 2. Baixa o pacote ao lado (releases/.incoming), confere o sha256 e extrai em releases/<versão>.
- * 3. Instala (depois do "A de novo" na TV): guarda qual era a versão anterior, troca o link current
+ * 3. Instala (depois do "A de novo" na TV). Antes, o serviço de manutenção (root) aplica a parte de
+ *    sistema da versão nova (programas e permissões novos), conferindo a assinatura de novo; se ele
+ *    falhar, nada muda e o console continua na versão atual. Depois guarda qual era a versão anterior, troca o link current
  *    de uma vez só (um corte de energia no meio deixa a versão antiga ou a nova, nunca metade) e sai;
  *    o systemd sobe o daemon de novo, já na versão nova.
  * 4. A versão nova fica "em teste" até a TV abrir e se conectar. Não abriu em 2 minutos: volta sozinha
@@ -90,6 +111,7 @@ export class Updater extends EventEmitter<UpdaterEvents> {
       phase: 'idle',
       available: null,
       progress: 0,
+      step: null,
       lastCheckedAt: null,
       error: null,
       justUpdated: null,
@@ -107,6 +129,15 @@ export class Updater extends EventEmitter<UpdaterEvents> {
 
   private file(name: 'pending' | 'attempts' | 'failed' | 'last-update'): string {
     return path.join(this.options.stateDir, name);
+  }
+
+  /** Pacote conferido e manifesto assinado, para o serviço de manutenção (que confere tudo de novo). */
+  private get systemRequestDir(): string {
+    return path.join(this.options.stateDir, 'system');
+  }
+
+  private get system(): SystemAgentOptions {
+    return this.options.system ?? DEFAULT_SYSTEM;
   }
 
   getState(): UpdateState {
@@ -174,6 +205,7 @@ export class Updater extends EventEmitter<UpdaterEvents> {
     clearTimeout(this.trialTimer);
     const last = await readJson<{ from: string; to: string }>(this.file('last-update'));
     await Promise.all(['pending', 'attempts', 'last-update'].map((f) => fs.rm(this.file(f as 'pending'), { force: true })));
+    await fs.rm(this.systemRequestDir, { recursive: true, force: true });
     if (last) this.state.justUpdated = last;
     this.log.info(`[atualização] versão ${this.version} confirmada`);
     this.emitState();
@@ -358,7 +390,9 @@ export class Updater extends EventEmitter<UpdaterEvents> {
     try {
       // No Windows (só nos testes), o tar do Windows: o do Git lê "C:\..." como endereço de rede.
       const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-      await run(tar, ['-xzf', file, '-C', temp]);
+      await run(tar, ['-xzf', file, '-C', temp]).catch((err: Error) => {
+        throw new UpdateError(`Não consegui extrair a atualização: ${err.message}`);
+      });
       const pkg = await readJson<{ version?: string }>(path.join(temp, 'package.json'));
       if (pkg?.version !== m.version || !(await exists(path.join(temp, 'packages/daemon/dist/main.js')))) {
         throw new UpdateError('O pacote baixado não é uma versão completa do Playzin: não vou instalar.');
@@ -369,6 +403,8 @@ export class Updater extends EventEmitter<UpdaterEvents> {
       if (current && path.resolve(current) === path.resolve(target)) throw new UpdateError('Esta versão já está instalada.');
       await fs.rm(target, { recursive: true, force: true });
       await fs.rename(temp, target);
+      // O pacote fica guardado para o serviço de manutenção: ele confere a assinatura de novo.
+      await this.keepForSystem(file, m);
     } catch (err) {
       await fs.rm(temp, { recursive: true, force: true });
       throw err;
@@ -383,7 +419,7 @@ export class Updater extends EventEmitter<UpdaterEvents> {
 
   // ---------------------------------------------------------------- instalar
 
-  /** Depois da confirmação na TV: troca a versão e reinicia o daemon. */
+  /** Depois da confirmação na TV: prepara o sistema, troca a versão e reinicia o daemon. */
   async install(): Promise<UpdateState> {
     this.assertSupported();
     const m = this.manifest;
@@ -395,6 +431,23 @@ export class Updater extends EventEmitter<UpdaterEvents> {
       throw new UpdateError('A versão baixada sumiu. Baixe de novo.', 409);
     }
     this.state.phase = 'installing';
+    this.state.step = null;
+    this.state.error = null;
+    this.emitState();
+    // Preparar o sistema pode levar minutos: segue em segundo plano, com o andamento pelo WebSocket.
+    void this.finishInstall(m).catch((err: Error) => {
+      this.log.warn(`[atualização] ${err.message}`);
+      this.state.error = err instanceof UpdateError ? err.message : `Não consegui instalar: ${err.message}`;
+      this.state.phase = 'ready';
+      this.state.step = null;
+      this.emitState();
+    });
+    return this.getState();
+  }
+
+  private async finishInstall(m: Manifest): Promise<void> {
+    const { restartKiosk } = await this.prepareSystem(m);
+    this.state.step = 'Trocando de versão…';
     this.emitState();
     const previous = path.basename(await fs.realpath(this.currentLink));
     await fs.writeFile(this.file('pending'), `${previous}\n`);
@@ -402,8 +455,61 @@ export class Updater extends EventEmitter<UpdaterEvents> {
     await writeJson(this.file('last-update'), { from: this.version, to: m.version });
     await pointCurrent(this.options.installRoot, m.version);
     this.log.info(`[atualização] instalada a versão ${m.version} (antes: ${previous}): reiniciando`);
+    // Programas novos no sistema (o som, por exemplo): o Chromium aberto só os usa depois de reiniciar.
+    if (restartKiosk) {
+      await run(this.system.systemctl[0]!, [...this.system.systemctl.slice(1), 'restart', '--no-block', '--no-ask-password', 'playzin-kiosk.service']).catch(
+        (err: Error) => this.log.warn(`[atualização] não consegui reiniciar a tela: ${err.message}`),
+      );
+    }
     this.emit('restart', m.version);
-    return this.getState();
+  }
+
+  /**
+   * Pede ao serviço de manutenção (root) a parte de sistema da versão nova. Consoles instalados
+   * antes dele não têm o serviço: seguem como antes (só o código muda).
+   */
+  private async prepareSystem(m: Manifest): Promise<{ restartKiosk: boolean }> {
+    if (!(await exists(this.system.unitFile))) {
+      this.log.info('[atualização] sem o serviço de manutenção (console antigo): só o código muda');
+      return { restartKiosk: false };
+    }
+    if (!(await exists(path.join(this.systemRequestDir, 'release.tar.gz')))) {
+      throw new UpdateError('O pacote baixado sumiu. Baixe a atualização de novo.');
+    }
+    this.state.step = 'Preparando o sistema (pode levar alguns minutos se houver programas novos)…';
+    this.emitState();
+    this.log.info(`[atualização] preparando o sistema para a versão ${m.version}`);
+    let failure: string | null = null;
+    try {
+      const [cmd, ...args] = this.system.systemctl;
+      await run(cmd!, [...args, 'start', '--no-ask-password', 'playzin-system.service'], SYSTEM_TIMEOUT_MS);
+    } catch (err) {
+      failure = (err as Error).message;
+    }
+    const result = await readJson<{ version?: string; ok?: boolean; restartKiosk?: boolean; error?: string | null }>(this.system.resultFile);
+    if (result?.version === m.version && result.ok && !failure) {
+      this.log.info(`[atualização] sistema pronto para a versão ${m.version}${result.restartKiosk ? ' (a tela vai reiniciar)' : ''}`);
+      return { restartKiosk: Boolean(result.restartKiosk) };
+    }
+    const why =
+      result?.version === m.version && result.error
+        ? result.error
+        : /not authorized|access denied|interactive authentication/i.test(failure ?? '')
+          ? 'o console não tem permissão para a manutenção (rode o setup.sh de novo uma vez)'
+          : (failure ?? 'o serviço de manutenção não respondeu');
+    this.log.warn(`[atualização] não consegui preparar o sistema: ${why}`);
+    throw new UpdateError(`A versão nova não ficou pronta: ${why}. O console continua na versão atual; tente de novo.`);
+  }
+
+  /** Guarda o pacote (já conferido) e o manifesto assinado para o serviço de manutenção. */
+  private async keepForSystem(file: string, m: Manifest): Promise<void> {
+    const dir = this.systemRequestDir;
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.mkdir(dir, { recursive: true });
+    const dest = path.join(dir, 'release.tar.gz');
+    // releases/ e a pasta de estado costumam estar no mesmo disco; se não, copia.
+    await fs.rename(file, dest).catch(() => fs.copyFile(file, dest));
+    await writeJson(path.join(dir, 'release.json'), { version: m.version, sha256: m.sha256, signature: m.signature });
   }
 
   // ---------------------------------------------------------------- limpeza
@@ -511,10 +617,10 @@ async function writeJson(file: string, data: unknown): Promise<void> {
   await fs.writeFile(file, `${JSON.stringify(data)}\n`);
 }
 
-function run(cmd: string, args: string[]): Promise<void> {
+function run(cmd: string, args: string[], timeout = 5 * 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 5 * 60_000 }, (err, _out, stderr) => {
-      if (err) reject(new UpdateError(`Não consegui extrair a atualização: ${String(stderr || err.message).trim().slice(0, 200)}`));
+    execFile(cmd, args, { timeout }, (err, _out, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim().slice(0, 300)));
       else resolve();
     });
   });

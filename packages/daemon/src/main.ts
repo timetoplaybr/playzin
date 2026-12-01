@@ -84,7 +84,12 @@ async function main(): Promise<void> {
   const audio = new AudioController(
     audioBackend,
     { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
-    config.audio === 'none' ? 'Controle de som desligado.' : 'Falta o PipeWire (o sistema de som). Rode o setup de novo no Pi: sudo ./scripts/pi/setup.sh',
+    config.audio === 'none'
+      ? 'Controle de som desligado.'
+      : // Com o serviço de manutenção, a atualização instala o PipeWire; sem ele, só o setup.
+        fs.existsSync('/etc/systemd/system/playzin-system.service')
+        ? 'Falta o PipeWire (o sistema de som). Ele é instalado pela atualização do sistema; se não vier, veja journalctl -u playzin-system.'
+        : 'Falta o PipeWire (o sistema de som). Rode o setup de novo no Pi uma vez: sudo ./scripts/pi/setup.sh',
   );
   // O simulado cria saídas para os fones pareados; o PipeWire olha o som de novo quando o Bluetooth muda.
   bluetooth.on('state', (state) => audio.bluetoothChanged(state.devices));
@@ -92,7 +97,15 @@ async function main(): Promise<void> {
   // Versão do sistema: a do package.json da pasta que está rodando (a do pacote instalado).
   const version = (JSON.parse(fs.readFileSync(`${REPO_ROOT}/package.json`, 'utf8')) as { version?: string }).version ?? '0.0.0';
   const trialMs = Number(process.env.PLAYZIN_UPDATE_TRIAL_MS) || undefined; // só para testes
-  const updater = new Updater({ ...config.update, appRoot: REPO_ROOT, trialMs }, version, {
+  // Serviço de manutenção: os caminhos e o systemctl só mudam nos testes.
+  const system = process.env.PLAYZIN_SYSTEMCTL
+    ? {
+        unitFile: process.env.PLAYZIN_SYSTEM_UNIT_FILE ?? '/etc/systemd/system/playzin-system.service',
+        resultFile: process.env.PLAYZIN_SYSTEM_RESULT ?? '/var/lib/playzin-system/result.json',
+        systemctl: JSON.parse(process.env.PLAYZIN_SYSTEMCTL) as string[],
+      }
+    : undefined;
+  const updater = new Updater({ ...config.update, appRoot: REPO_ROOT, trialMs, system }, version, {
     info: (m) => app.log.info(m),
     warn: (m) => app.log.warn(m),
   });
