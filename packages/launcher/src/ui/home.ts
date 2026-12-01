@@ -4,6 +4,7 @@ import type { Library, LibraryEntry } from '../library';
 import type { ConsoleState, ConsoleStore } from '../store';
 import { volumeBar, type AudioControl } from '../audio';
 import { BluetoothPanel } from './bluetooth-panel';
+import { revealSelection } from './panel-scroll';
 import { pairedMessage } from './bluetooth-common';
 import { ControllersPanel } from './controllers-panel';
 import { VirtualKeyboard } from './keyboard';
@@ -101,6 +102,12 @@ type Panel =
 const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup'] as const;
 type SettingsRow = (typeof SETTINGS_ROWS)[number];
 type SettingsPanel = 'bluetooth' | 'update' | 'backup';
+/**
+ * Painéis em que a tela acompanha o item selecionado (sem mouse, é o único jeito de ver o que está
+ * embaixo). Os outros rolam do próprio jeito: página do jogo, atividade e atualização com ↑/↓,
+ * conquistas e capturas com a regra deles.
+ */
+const FOLLOW_SELECTION = new Set<Panel>(['settings', 'saves', 'controllers', 'bluetooth', 'wifi', 'backup', 'power']);
 const opensPanel = (row: SettingsRow | undefined): row is SettingsPanel => row === 'bluetooth' || row === 'update' || row === 'backup';
 
 export interface HomeActions {
@@ -217,6 +224,13 @@ export class HomeUI {
       backdrop: q('.panel-backdrop'),
       panel: q('.panel'),
     };
+    // Qualquer mudança no painel (inclusive as que os painéis fazem sozinhos): a seleção fica à vista.
+    new MutationObserver(() => this.scheduleReveal()).observe(this.el.panel, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
 
     this.btPanel = new BluetoothPanel({
       store,
@@ -1145,6 +1159,17 @@ export class HomeUI {
       else html = hint('A', 'OK');
     }
     this.el.hints.innerHTML = html;
+  }
+
+  private revealPending = false;
+
+  private scheduleReveal(): void {
+    if (this.revealPending || !FOLLOW_SELECTION.has(this.panel)) return;
+    this.revealPending = true;
+    requestAnimationFrame(() => {
+      this.revealPending = false;
+      if (FOLLOW_SELECTION.has(this.panel)) revealSelection(this.el.panel);
+    });
   }
 
   private isSettingsRow(row: SettingsRow): boolean {

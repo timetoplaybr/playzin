@@ -2,6 +2,7 @@ import type { UpdateState } from '@playzin/shared';
 import { formatLastPlayed } from '../playtime';
 import type { ConsoleStore } from '../store';
 import { icons } from './icons';
+import { canScroll, scrollStep } from './panel-scroll';
 import type { Sounds } from './sounds';
 import type { PanelInput } from './wifi-panel';
 
@@ -19,7 +20,7 @@ type ActionId = 'check' | 'download' | 'install';
  * Configurações → Atualização do sistema. Um botão só, que muda com o momento:
  *   Procurar atualização → Baixar a versão X → Instalar e reiniciar (A duas vezes)
  * Baixar e conferir acontecem sem pressa; instalar só com a confirmação aqui na TV.
- *   A = fazer · B = voltar
+ *   A = fazer · ↑/↓ = rolar (notas da versão longas) · B = voltar
  */
 export class UpdatePanel {
   private confirming = false;
@@ -48,12 +49,28 @@ export class UpdatePanel {
 
   handleInput(input: PanelInput): 'close' | void {
     if (input.justPressed('back')) return 'close';
+    if (input.repeatPressed('up')) scrollStep(this.scroller(), -1);
+    if (input.repeatPressed('down')) scrollStep(this.scroller(), 1);
     if (input.justPressed('confirm')) void this.run();
   }
 
   hints(hint: (glyph: string, label: string) => string): string {
     const a = this.action();
-    return (a ? hint('A', a.id === 'install' ? 'Instalar' : a.id === 'download' ? 'Baixar' : 'Procurar') : '') + hint('B', 'Voltar');
+    return (
+      (a ? hint('A', a.id === 'install' ? 'Instalar' : a.id === 'download' ? 'Baixar' : 'Procurar') : '') +
+      (canScroll(this.scroller()) ? hint('↕', 'Rolar') : '') +
+      hint('B', 'Voltar')
+    );
+  }
+
+  /**
+   * O que ↑/↓ rolam: as notas da versão têm caixa própria (assim o botão de instalar não some);
+   * se elas cabem, o painel inteiro.
+   */
+  private scroller(): HTMLElement {
+    const host = this.deps.host();
+    const notes = host.querySelector<HTMLElement>('.upd-notes');
+    return notes && canScroll(notes) ? notes : host;
   }
 
   private async run(): Promise<void> {
