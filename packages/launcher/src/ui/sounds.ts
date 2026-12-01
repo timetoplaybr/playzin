@@ -75,21 +75,31 @@ export class Sounds {
     notes.forEach((f, i) => this.tone(f, 0.4, 'sine', 0.3, i * 0.11));
   }
 
-  /** Abertura: o cartucho encaixando na fenda. */
-  bootClick(): void {
-    this.click(0, 0.7);
-    this.click(0.045, 0.45);
-    this.tone(110, 0.12, 'sine', 0.5);
+  /**
+   * Abre o áudio antes de precisar dele. Abrir o dispositivo de som é lento no Raspberry Pi: feito
+   * no meio da abertura, travava a animação bem na hora do encaixe. Nunca falha (sem som, segue).
+   */
+  async warmUp(): Promise<void> {
+    const ctx = this.ensure();
+    if (!ctx || ctx.state === 'running') return;
+    await Promise.race([ctx.resume().catch(() => undefined), new Promise((r) => setTimeout(r, 800))]);
   }
 
-  /** Abertura: acorde de boas-vindas subindo e brilhando. */
-  bootChime(): void {
+  /** Abertura: o cartucho encaixando na fenda. `delay` em segundos, no relógio do áudio. */
+  bootClick(delay = 0): void {
+    this.click(delay, 0.7);
+    this.click(delay + 0.045, 0.45);
+    this.tone(110, 0.12, 'sine', 0.5, delay);
+  }
+
+  /** Abertura: acorde de boas-vindas subindo e brilhando. `delay` em segundos. */
+  bootChime(delay = 0): void {
     const notes = [523.25, 659.25, 783.99, 1046.5]; // dó, mi, sol, dó
     notes.forEach((f, i) => {
-      this.tone(f, 0.5 - i * 0.05, 'sine', 0.38, i * 0.085);
-      this.tone(f * 2, 0.25, 'triangle', 0.08, i * 0.085);
+      this.tone(f, 0.5 - i * 0.05, 'sine', 0.38, delay + i * 0.085);
+      this.tone(f * 2, 0.25, 'triangle', 0.08, delay + i * 0.085);
     });
-    this.tone(1567.98, 0.9, 'sine', 0.22, 0.36); // brilho final
+    this.tone(1567.98, 0.9, 'sine', 0.22, delay + 0.36); // brilho final
   }
 
   private ensure(): AudioContext | undefined {

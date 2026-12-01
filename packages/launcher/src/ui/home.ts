@@ -9,7 +9,7 @@ import { pairedMessage } from './bluetooth-common';
 import { ControllersPanel } from './controllers-panel';
 import { VirtualKeyboard } from './keyboard';
 import { avatarHtml, ProfileScreen } from './profiles';
-import { BootSplash } from './boot-splash';
+import { BootSplash, type BootStats } from './boot-splash';
 import { ActivityPanel } from './activity-panel';
 import { CapturesPanel } from './captures-panel';
 import { GamePage } from './game-page';
@@ -116,6 +116,8 @@ export interface HomeActions {
   screensaver: Screensaver;
   /** Volume e saída do som. */
   audio: AudioControl;
+  /** Medidas da abertura (para o log do daemon). */
+  bootStats?: (stats: BootStats) => void;
 }
 
 /**
@@ -253,6 +255,7 @@ export class HomeUI {
     });
     this.keyboard = new VirtualKeyboard(root, sounds);
     this.splash = new BootSplash(root, sounds);
+    this.splash.onStats = (stats) => this.actions.bootStats?.(stats);
     this.activityPanel = new ActivityPanel({
       store,
       library,

@@ -86,7 +86,12 @@ const screensaver = new Screensaver({
 frame.onGameWindow = (win) => screensaver.watchGame(win);
 frame.inputBlocked = () => screensaver.blocksInput;
 
-const home = new HomeUI(stage, store, library, sounds, { play, screensaver, audio });
+const home = new HomeUI(stage, store, library, sounds, {
+  play,
+  screensaver,
+  audio,
+  bootStats: (stats) => connection.send({ type: 'boot-stats', ...stats }),
+});
 
 // ---- Celular como controle ----
 onPhoneRumble((id, ms) => connection.send({ type: 'phone-rumble', id, ms }));

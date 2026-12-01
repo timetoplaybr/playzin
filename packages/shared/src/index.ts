@@ -435,7 +435,9 @@ export type ClientMessage =
   /** O jogo pediu vibração no controle do celular. */
   | { type: 'phone-rumble'; id: string; ms: number }
   /** Qual jogador o celular é agora (aparece na tela do celular). */
-  | { type: 'phone-label'; id: string; player: number | null };
+  | { type: 'phone-label'; id: string; player: number | null }
+  /** Como a abertura rodou (quadros por segundo, engasgos): vai para o log do daemon. */
+  | { type: 'boot-stats'; waitedMs: number; frames: number; fps: number; worstMs: number; slowFrames: number };
 
 /** Mensagens trocadas via postMessage entre o jogo (dentro do iframe) e o launcher. */
 export type GameToLauncherMessage =

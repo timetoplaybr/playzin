@@ -521,6 +521,11 @@ export async function createServer(
       if (msg.type === 'hello') updater.launcherConnected(msg.version);
       if (msg.type === 'phone-rumble' && typeof msg.id === 'string' && Number.isFinite(msg.ms)) phone.rumble(msg.id, msg.ms);
       if (msg.type === 'phone-label' && typeof msg.id === 'string') phone.label(msg.id, msg.player);
+      if (msg.type === 'boot-stats' && [msg.waitedMs, msg.fps, msg.worstMs, msg.slowFrames].every(Number.isFinite)) {
+        app.log.info(
+          `[abertura] ${msg.fps} quadros/s, pior quadro ${msg.worstMs} ms, ${msg.slowFrames} engasgo(s) acima de 50 ms; esperou ${msg.waitedMs} ms a página assentar`,
+        );
+      }
     });
   });
 
