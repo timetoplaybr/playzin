@@ -1,7 +1,7 @@
 {
   "name": "playzin",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Playzin — um console caseiro que roda jogos HTML/JS a partir de cartuchos (pendrives).",
   "type": "module",
   "workspaces": [
