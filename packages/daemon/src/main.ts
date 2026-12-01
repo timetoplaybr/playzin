@@ -6,6 +6,10 @@ import { BluetoothController } from './bluetooth/controller.js';
 import { MockBackend } from './bluetooth/mock.js';
 import type { BluetoothBackend } from './bluetooth/types.js';
 import { AchievementStore } from './achievements-store.js';
+import { AudioController } from './audio/controller.js';
+import { MockAudioBackend } from './audio/mock.js';
+import { PipewireBackend } from './audio/pipewire.js';
+import type { AudioBackend } from './audio/types.js';
 import { PlaytimeStore } from './playtime-store.js';
 import { LogindBackend, MockPowerBackend, PowerController, type PowerBackend } from './power.js';
 import { PhoneHub } from './phone/hub.js';
@@ -72,6 +76,19 @@ async function main(): Promise<void> {
     warn: (m) => app.log.warn(m),
   });
 
+  // Som: PipeWire no Pi (o setup.sh instala); simulado no PC de quem desenvolve.
+  let audioBackend: AudioBackend | null = null;
+  if (config.audio === 'mock') audioBackend = new MockAudioBackend();
+  else if (config.audio === 'pipewire' || (config.audio === 'auto' && PipewireBackend.isAvailable())) audioBackend = new PipewireBackend();
+  else if (config.audio === 'auto' && !underSystemd) audioBackend = new MockAudioBackend();
+  const audio = new AudioController(
+    audioBackend,
+    { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+    config.audio === 'none' ? 'Controle de som desligado.' : 'Falta o PipeWire (o sistema de som). Rode o setup de novo no Pi: sudo ./scripts/pi/setup.sh',
+  );
+  // O simulado cria saídas para os fones pareados; o PipeWire olha o som de novo quando o Bluetooth muda.
+  bluetooth.on('state', (state) => audio.bluetoothChanged(state.devices));
+
   // Versão do sistema: a do package.json da pasta que está rodando (a do pacote instalado).
   const version = (JSON.parse(fs.readFileSync(`${REPO_ROOT}/package.json`, 'utf8')) as { version?: string }).version ?? '0.0.0';
   const trialMs = Number(process.env.PLAYZIN_UPDATE_TRIAL_MS) || undefined; // só para testes
@@ -95,7 +112,7 @@ async function main(): Promise<void> {
 
   const backgrounds = new BackgroundStore(config.backgroundsDir, { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) });
 
-  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds);
+  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio);
 
   const sources: CartridgeSource[] = [];
   const wantUdisks =
@@ -123,6 +140,12 @@ async function main(): Promise<void> {
   }
 
   try {
+    await audio.start();
+  } catch (err) {
+    app.log.warn(`Som indisponível: ${(err as Error).message}`);
+  }
+
+  try {
     await wifi.start();
   } catch (err) {
     app.log.warn(`Wi-Fi indisponível: ${(err as Error).message}`);
@@ -138,6 +161,7 @@ async function main(): Promise<void> {
   app.log.info(`perfis: ${profiles.list().map((p) => p.name).join(', ') || 'nenhum ainda'}`);
   app.log.info(`bluetooth: ${backend ? (backend.name === 'mock' ? 'simulado' : 'BlueZ') : 'indisponível'}`);
   app.log.info(`wi-fi: ${wifiBackend ? (wifiBackend.name === 'mock' ? 'simulado' : 'NetworkManager') : 'indisponível'}`);
+  app.log.info(`som: ${audioBackend ? (audioBackend.name === 'mock' ? 'simulado' : 'PipeWire') : 'indisponível'}`);
   app.log.info(`desligar: ${powerBackend ? (powerBackend.name === 'mock' ? 'simulado' : 'logind') : 'indisponível'}`);
   app.log.info(`atualização pelo Wi-Fi: ${updater.getState().supported ? config.update.url : (updater.getState().problem ?? 'desligada')}`);
   if (config.sourceMode !== 'udisks') {
@@ -149,6 +173,7 @@ async function main(): Promise<void> {
     for (const source of sources) await source.stop();
     await bluetooth.stop();
     await wifi.stop();
+    await audio.stop();
     await phone.stop();
     updater.stop();
     await app.close();

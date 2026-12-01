@@ -11,6 +11,8 @@ import { isSaveData, MAX_SAVE_BYTES, type SaveData, type SaveStore } from './sav
 import { ProfileError, type ProfileStore } from './profile-store.js';
 import type { PlaytimeStore } from './playtime-store.js';
 import { AchievementError, type AchievementStore } from './achievements-store.js';
+import type { AudioController } from './audio/controller.js';
+import { AudioError } from './audio/types.js';
 import type { BluetoothController } from './bluetooth/controller.js';
 import type { WifiController } from './wifi/controller.js';
 import { WifiError } from './wifi/types.js';
@@ -37,6 +39,7 @@ export async function createServer(
   updater: Updater,
   backup: BackupManager,
   backgrounds: BackgroundStore,
+  audio: AudioController,
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: process.env.PLAYZIN_LOG_LEVEL ?? 'info' } });
 
@@ -215,6 +218,29 @@ export async function createServer(
       return reply.code(204).send();
     } catch (err) {
       return wifiFail(reply, err);
+    }
+  });
+
+  // ---- Som: volume e saída (TV, P2, fone Bluetooth) ----
+  const audioFail = (reply: import('fastify').FastifyReply, err: unknown) =>
+    reply.code(err instanceof AudioError ? err.status : 500).send({ error: (err as Error).message });
+  app.get('/api/audio', async () => audio.state());
+  app.post<{ Body: { id?: unknown } }>('/api/audio/output', async (req, reply) => {
+    if (typeof req.body?.id !== 'string') return reply.code(400).send({ error: '"id" da saída é obrigatório' });
+    try {
+      await audio.setOutput(req.body.id);
+      return audio.state();
+    } catch (err) {
+      return audioFail(reply, err);
+    }
+  });
+  app.post<{ Body: { volume?: unknown } }>('/api/audio/volume', async (req, reply) => {
+    if (typeof req.body?.volume !== 'number') return reply.code(400).send({ error: '"volume" (0–100) é obrigatório' });
+    try {
+      await audio.setVolume(req.body.volume);
+      return audio.state();
+    } catch (err) {
+      return audioFail(reply, err);
     }
   });
 
@@ -477,6 +503,7 @@ export async function createServer(
     send(socket, { type: 'profiles', profiles: profiles.list() });
     send(socket, { type: 'bluetooth', state: bluetooth.state() });
     send(socket, { type: 'wifi', state: wifi.state() });
+    send(socket, { type: 'audio', state: audio.state() });
     send(socket, { type: 'power', state: power.state() });
     send(socket, { type: 'phone-pads', pads: phone.pads() });
     send(socket, { type: 'phone-pairing', pairing: phone.pairing() });
@@ -518,6 +545,8 @@ export async function createServer(
   bluetooth.on('paired', (device, auto) => broadcast({ type: 'bluetooth-paired', device, auto }));
   bluetooth.on('error', (message, address) => broadcast({ type: 'bluetooth-error', message, address }));
   wifi.on('state', (state) => broadcast({ type: 'wifi', state }));
+  audio.on('state', (state) => broadcast({ type: 'audio', state }));
+  audio.on('switched', (output, reason, from) => broadcast({ type: 'audio-switched', output, reason, from }));
   wifi.on('connected', (ssid) => broadcast({ type: 'wifi-connected', ssid }));
   wifi.on('error', (message, ssid, wrongPassword) => broadcast({ type: 'wifi-error', message, ssid, wrongPassword }));
   power.on('action', (action, simulated) => broadcast({ type: 'power-action', action, simulated }));

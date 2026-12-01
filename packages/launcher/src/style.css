@@ -763,10 +763,17 @@ svg {
   box-shadow: inset 0 0 0 3px var(--accent-2);
 }
 
-/* Aparelho que o console ainda não sabe usar (fones: som pelo Bluetooth chega depois). */
-.save-list li.unavailable .save-name,
-.save-list li.unavailable .save-meta {
-  opacity: 0.55;
+/* Fone Bluetooth que está tocando o som do console. */
+.save-meta .playing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-2);
+}
+
+.save-meta .playing svg {
+  width: 18px;
+  height: 18px;
 }
 
 .busy {
@@ -1901,8 +1908,8 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 22px;
-  margin: 20px 0 6px;
-  padding-bottom: 20px;
+  margin: 16px 0 4px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 18px;
@@ -1937,17 +1944,17 @@ svg {
 
 .qm-list {
   list-style: none;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .qm-list li {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 18px;
+  padding: 12px 18px;
   border-radius: var(--radius);
   font-size: 22px;
   font-weight: 700;
@@ -1963,6 +1970,33 @@ svg {
 .qm-list li.selected {
   background: var(--accent);
   color: var(--accent-ink);
+}
+
+/* Volume no menu rápido: ←/→ mudam, a barra fica à direita. */
+.qm-list li .qm-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.qm-list li .qm-volume .volume-bar {
+  width: 120px;
+}
+
+.qm-list li.selected .volume-bar {
+  background: color-mix(in srgb, var(--accent-ink) 25%, transparent);
+}
+
+.qm-list li.selected .volume-bar > span {
+  background: var(--accent-ink);
+}
+
+.qm-list li .qm-sub {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  opacity: 0.75;
 }
 
 .qm-list li.confirming {
@@ -2832,6 +2866,52 @@ svg {
 
 .setting-choice .sc-next svg {
   transform: scaleX(-1);
+}
+
+/* ---------- som: volume e saída ---------- */
+
+.volume-bar {
+  position: relative;
+  display: inline-block;
+  width: 180px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.volume-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: var(--accent-2);
+  transition: width 0.08s linear;
+}
+
+.setting-choice b.volume-num,
+.qm-volume b.volume-num {
+  min-width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-icon {
+  display: inline-grid;
+  color: var(--accent-2);
+}
+
+.volume-icon svg,
+.output-name svg {
+  width: 22px;
+  height: 22px;
+}
+
+.setting-choice b.output-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 220px;
 }
 
 .setting-help {

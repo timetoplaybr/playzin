@@ -107,7 +107,7 @@ pretas**; as azuis (USB 3) interferem no Wi‑Fi e no Bluetooth de 2,4 GHz.
 ## 6. Ver o que está acontecendo (pelo SSH)
 
 ```bash
-journalctl -u playzin-daemon -f    # cartuchos, Bluetooth, Wi-Fi
+journalctl -u playzin-daemon -f    # cartuchos, Bluetooth, Wi-Fi, som
 journalctl -u playzin-kiosk -f     # Chromium / tela
 sudo systemctl restart playzin-kiosk
 ```
@@ -136,6 +136,10 @@ Consoles instalados antes da atualização pelo Wi-Fi precisam rodar o `setup.sh
 passar para esse formato (ele também atualiza os serviços do systemd). O setup avisa quais pastas
 da instalação antiga sobraram em `/opt/playzin`; elas não são mais usadas e podem ser apagadas.
 
+O **som pelo Bluetooth** (volume, saída de som e fones) também precisa do `setup.sh` **uma vez**:
+ele instala o PipeWire, que a atualização pelo Wi-Fi não instala (ela só troca o código). Sem isso,
+Configurações → Volume mostra "Falta o PipeWire" e o resto do console funciona normalmente.
+
 ## O que vale testar com atenção
 
 Atualização pelo Wi-Fi (precisa de uma versão publicada no GitHub Releases):
@@ -156,16 +160,26 @@ Backup no pendrive (um pendrive comum, sem jogo):
 São os itens que o README ainda marca como não testados no hardware:
 
 1. **Kiosk:** a tela abre sozinha, aparece som pelo HDMI e o desempenho do Chromium é aceitável.
+   Em Configurações, **Volume** deve mostrar a TV e mudar o som de verdade.
 2. **UDisks2:** plugar e puxar o pendrive com o jogo aberto, e verificar se o progresso foi salvo.
 3. **Wi‑Fi** pela tela do console (NetworkManager).
 4. **Bluetooth:** parear um controle pela tela Controles, e um teclado ou mouse por
    Configurações → Bluetooth. Se um aparelho cair na seção errada (um controle em "Outros", um fone
    sem o ícone de fone), mande o que o sistema diz dele: `bluetoothctl info <endereço>` (as linhas
    `Icon`, `Class` e `Appearance` são as que o console usa).
-5. **Desligar e reiniciar** pelo ícone Desligar da tela inicial: a TV fica sem sinal (desligar)
+5. **Som pelo Bluetooth:** parear um fone em Configurações → Bluetooth. O som deve ir para ele
+   sozinho ("Som saindo por: …") e voltar para a TV quando o fone desliga. Se não funcionar, veja
+   o que o PipeWire enxerga (como o usuário do console):
+   ```bash
+   sudo -u playzin XDG_RUNTIME_DIR=/run/user/$(id -u playzin) wpctl status
+   journalctl -u playzin-daemon | grep som
+   ```
+   O fone deve aparecer em "Sinks". Se aparecer "Pareado, mas o som pelo Bluetooth não está
+   funcionando", o PipeWire não está rodando: rode o `setup.sh` de novo e reinicie.
+6. **Desligar e reiniciar** pelo ícone Desligar da tela inicial: a TV fica sem sinal (desligar)
    ou o console volta sozinho para o menu (reiniciar). Se aparecer um aviso de permissão,
    confira se existe `/etc/polkit-1/rules.d/50-playzin-power.rules`.
-6. **Bateria dos controles:** com o controle ligado, Controles mostra a porcentagem. Se não
+7. **Bateria dos controles:** com o controle ligado, Controles mostra a porcentagem. Se não
    aparecer, veja o que o sistema enxerga: `ls /sys/class/power_supply/` e
    `busctl tree org.bluez | grep -i battery`.
 

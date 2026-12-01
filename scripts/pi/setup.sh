@@ -35,7 +35,7 @@ NODE_MAJOR=22
 
 step() { echo -e "\n\033[1;33m==> $*\033[0m"; }
 
-step "Pacotes do sistema (cage, Chromium, UDisks2, Bluetooth)"
+step "Pacotes do sistema (cage, Chromium, UDisks2, Bluetooth, PipeWire)"
 apt-get update
 apt-get install -y --no-install-recommends \
   cage curl ca-certificates rsync udisks2 bluez network-manager \
@@ -43,6 +43,10 @@ apt-get install -y --no-install-recommends \
 apt-get install -y --no-install-recommends polkitd || apt-get install -y --no-install-recommends policykit-1
 # O nome do pacote do Chromium mudou entre versões do Raspberry Pi OS.
 apt-get install -y --no-install-recommends chromium || apt-get install -y --no-install-recommends chromium-browser
+# Som: PipeWire toca na TV (HDMI), na saída P2 e nos fones Bluetooth (libspa-0.2-bluetooth);
+# pipewire-pulse é por onde o Chromium toca; wpctl (do wireplumber) muda volume e saída.
+apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth
+apt-get install -y --no-install-recommends pipewire-alsa || true
 
 step "Node.js $NODE_MAJOR"
 if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]]; then
@@ -102,7 +106,21 @@ for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed
   install -m 644 "$REL_DIR/scripts/pi/files/chromium-policy.json" "$dir/playzin.json"
 done
 
-step "Bluetooth (permissão para o console parear controles)"
+step "Som: PipeWire como serviço do usuário $APP_USER (volume, saída e fones Bluetooth)"
+# O WirePlumber de cada versão do Raspberry Pi OS lê um dos dois arquivos; o outro é ignorado.
+install -d -m 755 /etc/wireplumber/wireplumber.conf.d /etc/wireplumber/bluetooth.lua.d
+install -m 644 "$REL_DIR/scripts/pi/files/wireplumber-playzin.conf" /etc/wireplumber/wireplumber.conf.d/80-playzin.conf
+install -m 644 "$REL_DIR/scripts/pi/files/wireplumber-playzin.lua" /etc/wireplumber/bluetooth.lua.d/80-playzin.lua
+systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null || true
+# "linger": os serviços do usuário (o PipeWire) sobem no boot, sem ninguém fazer login. O daemon e
+# o Chromium rodam como esse usuário e falam com o mesmo PipeWire.
+loginctl enable-linger "$APP_USER"
+APP_UID="$(id -u "$APP_USER")"
+for _ in $(seq 1 20); do [ -d "/run/user/$APP_UID" ] && break; sleep 0.5; done
+sudo -u "$APP_USER" XDG_RUNTIME_DIR="/run/user/$APP_UID" systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null \
+  || echo "O som sobe no próximo boot (reinicie no fim)."
+
+step "Bluetooth (permissão para o console parear controles e fones)"
 install -m 644 "$REL_DIR/scripts/pi/files/playzin-bluetooth.conf" /etc/dbus-1/system.d/playzin-bluetooth.conf
 rfkill unblock bluetooth 2>/dev/null || true
 

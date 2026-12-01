@@ -1,5 +1,6 @@
 import { type Action, PlayerInput, getConnectedGamepads } from '@playzin/sdk';
 import type { CartridgeInfo, Profile } from '@playzin/shared';
+import { volumeBar, type AudioControl } from '../audio';
 import { icons, profileIcons } from './icons';
 import type { Sounds } from './sounds';
 
@@ -8,7 +9,7 @@ const MAX_PADS = 8;
 const REPEAT_DELAY_MS = 380;
 const REPEAT_RATE_MS = 110;
 
-type ItemId = 'resume' | 'capture' | 'restart' | 'quit';
+type ItemId = 'resume' | 'volume' | 'capture' | 'restart' | 'quit';
 
 interface Item {
   id: ItemId;
@@ -20,6 +21,8 @@ interface Item {
 
 const ITEMS: Item[] = [
   { id: 'resume', label: 'Continuar', icon: icons.play },
+  // Só aparece quando o console controla o som (←/→ mudam o volume).
+  { id: 'volume', label: 'Volume', icon: icons.volume },
   { id: 'capture', label: 'Capturar tela', icon: icons.camera },
   { id: 'restart', label: 'Reiniciar jogo', icon: icons.refresh, confirm: 'Aperte A de novo para reiniciar' },
   { id: 'quit', label: 'Sair do jogo', icon: icons.power, confirm: 'Aperte A de novo para sair' },
@@ -51,6 +54,7 @@ export class QuickMenu {
 
   constructor(
     private readonly sounds: Sounds,
+    private readonly audio: AudioControl,
     private readonly actions: QuickMenuActions,
   ) {
     this.root = document.createElement('div');
@@ -126,7 +130,22 @@ export class QuickMenu {
     if (this.pressed('back')) return this.close('resume');
     if (this.repeat('up')) this.move(-1);
     if (this.repeat('down')) this.move(1);
+    if (this.items()[this.index]?.id === 'volume') {
+      if (this.repeat('left')) this.changeVolume(-1);
+      if (this.repeat('right')) this.changeVolume(1);
+    }
     if (this.pressed('confirm')) this.activate(this.index);
+  }
+
+  /** Itens do menu agora (o volume some se o console não controla o som). */
+  private items(): Item[] {
+    return ITEMS.filter((item) => item.id !== 'volume' || this.audio.ready);
+  }
+
+  private changeVolume(direction: -1 | 1): void {
+    if (!this.audio.step(direction)) return;
+    this.sounds.move(); // já no volume novo: serve de amostra
+    this.renderList();
   }
 
   private close(id: ItemId): void {
@@ -145,8 +164,14 @@ export class QuickMenu {
   }
 
   private activate(i: number): void {
-    const item = ITEMS[i];
+    const item = this.items()[i];
     if (!item) return;
+    if (item.id === 'volume') {
+      this.index = i;
+      this.renderList();
+      this.renderHints();
+      return;
+    }
     if (item.confirm && this.confirming !== item.id) {
       this.index = i;
       this.confirming = item.id;
@@ -158,12 +183,13 @@ export class QuickMenu {
   }
 
   private move(delta: number): void {
-    const next = Math.max(0, Math.min(ITEMS.length - 1, this.index + delta));
+    const next = Math.max(0, Math.min(this.items().length - 1, this.index + delta));
     if (next === this.index) return;
     this.index = next;
     this.confirming = null;
     this.sounds.move();
     this.renderList();
+    this.renderHints();
   }
 
   private pressed(action: Action): boolean {
@@ -222,11 +248,22 @@ export class QuickMenu {
   }
 
   private renderList(): void {
-    this.el.list.innerHTML = ITEMS.map((item, i) => {
-      const confirming = this.confirming === item.id;
-      const cls = [i === this.index ? 'selected' : '', confirming ? 'confirming' : '', item.id === 'quit' ? 'danger' : ''].filter(Boolean).join(' ');
-      return `<li class="${cls}" data-i="${i}">${item.icon}<span>${confirming ? item.confirm : item.label}</span></li>`;
-    }).join('');
+    this.el.list.innerHTML = this.items()
+      .map((item, i) => {
+        const confirming = this.confirming === item.id;
+        const cls = [i === this.index ? 'selected' : '', confirming ? 'confirming' : '', item.id === 'quit' ? 'danger' : ''].filter(Boolean).join(' ');
+        if (item.id === 'volume') {
+          const volume = this.audio.state?.volume ?? 0;
+          const where = this.audio.output?.name ?? '';
+          return (
+            `<li class="${cls}" data-i="${i}">${volume === 0 ? icons.volumeOff : icons.volume}` +
+            `<span>${item.label}<small class="qm-sub">${escapeHtml(where)}</small></span>` +
+            `<span class="qm-volume">${volumeBar(volume)}</span></li>`
+          );
+        }
+        return `<li class="${cls}" data-i="${i}">${item.icon}<span>${confirming ? item.confirm : item.label}</span></li>`;
+      })
+      .join('');
     this.el.list.querySelectorAll<HTMLLIElement>('li').forEach((li) => {
       li.addEventListener('click', () => this.activate(Number(li.dataset.i)));
     });
@@ -234,7 +271,8 @@ export class QuickMenu {
 
   private renderHints(): void {
     const hint = (glyph: string, label: string) => `<span class="hint"><span class="glyph">${glyph}</span>${label}</span>`;
-    this.el.hints.innerHTML = hint('A', 'OK') + hint('B', 'Voltar ao jogo');
+    const onVolume = this.items()[this.index]?.id === 'volume';
+    this.el.hints.innerHTML = (onVolume ? hint('↔', 'Volume') : hint('A', 'OK')) + hint('B', 'Voltar ao jogo');
   }
 
   private updateClock(): void {

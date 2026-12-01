@@ -12,6 +12,7 @@ import { PlaytimeTracker } from './playtime';
 import { blobToBase64, captureFrame, CaptureError } from './screenshot';
 import { QuickMenu } from './ui/quick-menu';
 import type { GameToast } from './ui/game-toast';
+import type { AudioControl } from './audio';
 import type { Sounds } from './ui/sounds';
 
 const HOLD_TO_MENU_MS = 1000;
@@ -77,9 +78,10 @@ export class GameFrame {
     private readonly onExit: () => void,
     private readonly sounds: Sounds,
     private readonly toast: GameToast,
+    audio: AudioControl,
   ) {
     window.addEventListener('message', (event) => this.onMessage(event));
-    this.menu = new QuickMenu(sounds, {
+    this.menu = new QuickMenu(sounds, audio, {
       resume: () => this.resume(),
       capture: () => {
         this.resume();

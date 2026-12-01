@@ -1,4 +1,5 @@
 import type { BluetoothDevice, BluetoothKind, BluetoothState } from '@playzin/shared';
+import type { AudioControl } from '../audio';
 import type { ConsoleStore } from '../store';
 import { batteryLabel } from './battery';
 import { escapeHtml, forgetDevice, isGamepad, kindIcon, kindLabel, requestPair, setScan } from './bluetooth-common';
@@ -9,6 +10,7 @@ import type { Sounds } from './sounds';
 interface Deps {
   store: ConsoleStore;
   sounds: Sounds;
+  audio: AudioControl;
   toast(text: string, kind?: 'info' | 'error'): void;
   rerender(): void;
 }
@@ -22,14 +24,12 @@ const SECTIONS: { title: string; kinds: BluetoothKind[] }[] = [
   { title: 'Outros', kinds: ['other'] },
 ];
 
-/** Som pelo Bluetooth ainda não existe no console (precisa do PipeWire: próxima etapa). */
-const AUDIO_SOON = 'Som pelo Bluetooth ainda não funciona no Playzin: chega numa próxima versão.';
-
 /**
  * Painel "Bluetooth" (em Configurações): fones, teclados, mouses e outros aparelhos sem fio.
  * Os controles de jogo ficam na tela Controles, que cuida também da ordem dos jogadores.
  *
- *   main → "Adicionar aparelho" + pareados, por seção (X duas vezes = esquecer)
+ *   main → "Adicionar aparelho" + pareados, por seção. A num desligado = conectar; A num fone
+ *          conectado que não está tocando = o som vai para ele; X duas vezes = esquecer.
  *   scan → aparelhos por perto, menos controles (A = parear, B = voltar)
  */
 export class BluetoothPanel {
@@ -77,9 +77,21 @@ export class BluetoothPanel {
   }
 
   private found(): BluetoothDevice[] {
-    // Os que já dá para parear vêm antes; fones e caixas (em breve) ficam no fim.
-    const list = this.bt()?.devices.filter((d) => !d.paired && !isGamepad(d)) ?? [];
-    return [...list.filter((d) => d.kind !== 'audio'), ...list.filter((d) => d.kind === 'audio')];
+    return this.bt()?.devices.filter((d) => !d.paired && !isGamepad(d)) ?? [];
+  }
+
+  /** A saída de som deste fone, se ele estiver conectado (e o PipeWire já tiver criado a saída). */
+  private outputOf(d: BluetoothDevice) {
+    return this.deps.store.get().audio?.outputs.find((o) => o.address === d.address) ?? null;
+  }
+
+  /** O que o A faz num aparelho pareado. */
+  private mainAction(d: BluetoothDevice): 'connect' | 'use' | null {
+    if (d.pairing) return null;
+    if (!d.connected) return 'connect';
+    const output = this.outputOf(d);
+    if (d.kind === 'audio' && output && this.deps.store.get().audio?.current !== output.id) return 'use';
+    return null;
   }
 
   private count(): number {
@@ -116,7 +128,9 @@ export class BluetoothPanel {
 
   private activate(): void {
     if (this.view === 'main') {
-      if (this.mainItems()[this.index]?.type !== 'add') return;
+      const item = this.mainItems()[this.index];
+      if (item?.type === 'device') return this.activateDevice(item.device);
+      if (item?.type !== 'add') return;
       this.view = 'scan';
       this.index = 0;
       this.deps.sounds.select();
@@ -126,11 +140,24 @@ export class BluetoothPanel {
     }
     const device = this.found()[this.index];
     if (!device || device.pairing) return;
-    if (device.kind === 'audio') {
-      this.deps.sounds.error();
-      this.deps.toast(AUDIO_SOON, 'error');
-      return;
+    this.connect(device);
+  }
+
+  /** A num pareado: conecta de novo (fone que não volta sozinho) ou manda o som para ele. */
+  private activateDevice(device: BluetoothDevice): void {
+    const action = this.mainAction(device);
+    if (action === 'connect') {
+      this.deps.toast(`Conectando ${device.name}… (ligue o aparelho, perto do console)`);
+      this.connect(device);
+    } else if (action === 'use') {
+      const output = this.outputOf(device)!;
+      this.deps.sounds.select();
+      void this.deps.audio.setOutput(output.id).then(() => this.deps.toast(`Som saindo por: ${output.name}`));
     }
+  }
+
+  /** Parear um novo, ou reconectar um pareado: o resultado chega pelo WebSocket (bluetooth-paired / bluetooth-error). */
+  private connect(device: BluetoothDevice): void {
     this.deps.sounds.select();
     requestPair(device.address).catch((err: Error) => {
       this.deps.sounds.error();
@@ -179,11 +206,15 @@ export class BluetoothPanel {
   hints(hint: (glyph: string, label: string) => string): string {
     if (this.view === 'scan') {
       const d = this.found()[this.index];
-      return (d && d.kind !== 'audio' ? hint('A', 'Parear') : '') + hint('B', 'Voltar');
+      return (d && !d.pairing ? hint('A', 'Parear') : '') + hint('B', 'Voltar');
     }
     const item = this.mainItems()[this.index];
     if (item?.type === 'add') return hint('A', 'Adicionar') + hint('B', 'Voltar');
-    if (item?.type === 'device') return hint('X', 'Esquecer') + hint('B', 'Voltar');
+    if (item?.type === 'device') {
+      const action = this.mainAction(item.device);
+      const a = action === 'connect' ? hint('A', 'Conectar') : action === 'use' ? hint('A', 'Usar para o som') : '';
+      return a + hint('X', 'Esquecer') + hint('B', 'Voltar');
+    }
     return hint('B', 'Voltar');
   }
 
@@ -236,13 +267,17 @@ export class BluetoothPanel {
       html += `<h3 class="section-title">${section.title}</h3><ul class="save-list">`;
       for (const d of devices) {
         const confirming = this.confirmForget === d.address;
+        const battery = d.battery !== null ? ` · ${batteryLabel(d)}` : '';
+        const playing = d.kind === 'audio' && d.connected && this.outputOf(d)?.id === this.deps.store.get().audio?.current;
         const meta = confirming
           ? 'Aperte X de novo para esquecer'
-          : d.kind === 'audio'
-            ? 'Pareado · som pelo Bluetooth em breve'
-            : d.connected
-              ? `Conectado${d.battery !== null ? ` · ${batteryLabel(d)}` : ''}`
-              : 'Pareado · desligado';
+          : d.pairing
+            ? '<span class="busy">Conectando…</span>'
+            : !d.connected
+              ? 'Pareado · desligado'
+              : playing
+                ? `<span class="playing">${icons.volume} O som sai aqui</span>${battery}`
+                : `Conectado${battery}`;
         html +=
           `<li class="${sel(i)}${confirming ? ' confirming' : ''}" data-index="${i}">` +
           `<span class="save-name">${kindIcon(d)} ${escapeHtml(d.name)}</span><span class="save-meta">${meta}</span>` +
@@ -263,19 +298,16 @@ export class BluetoothPanel {
       ? `<ul class="save-list">${found
           .map((d, i) => {
             const selected = i === this.index ? ' selected' : '';
-            const soon = d.kind === 'audio';
-            const meta = d.pairing ? '<span class="busy">Pareando…</span>' : soon ? `${kindLabel(d)} · em breve` : kindLabel(d);
-            return `<li class="${selected}${d.pairing ? ' pairing' : ''}${soon ? ' unavailable' : ''}" data-index="${i}"><span class="save-name">${kindIcon(d)} ${escapeHtml(d.name)}</span><span class="save-meta">${meta}</span></li>`;
+            const meta = d.pairing ? '<span class="busy">Pareando…</span>' : kindLabel(d);
+            return `<li class="${selected}${d.pairing ? ' pairing' : ''}" data-index="${i}"><span class="save-name">${kindIcon(d)} ${escapeHtml(d.name)}</span><span class="save-meta">${meta}</span></li>`;
           })
           .join('')}</ul>`
       : `<p class="muted searching"><span class="mini-spinner"></span>Procurando… deixe o aparelho perto do console.</p>`;
-    const audioSelected = found[this.index]?.kind === 'audio';
     return `
       <h2>${icons.plus} Adicionar aparelho${bt?.backend === 'mock' ? ' <span class="badge">simulado</span>' : ''}</h2>
-      <p class="muted">Coloque o teclado ou o mouse em modo de pareamento (normalmente, segurando o botão de Bluetooth
-        até a luz piscar). Para controles de jogo, use a tela <b>Controles</b>.</p>
+      <p class="muted">Coloque o fone, a caixa de som, o teclado ou o mouse em modo de pareamento (normalmente,
+        segurando o botão de Bluetooth até a luz piscar). Para controles de jogo, use a tela <b>Controles</b>.</p>
       ${found.length ? `<h3 class="section-title">Encontrados ${bt?.scanning ? '<span class="mini-spinner"></span>' : ''}</h3>` : ''}
-      ${list}
-      ${audioSelected ? `<p class="muted">${AUDIO_SOON}</p>` : ''}`;
+      ${list}`;
   }
 }

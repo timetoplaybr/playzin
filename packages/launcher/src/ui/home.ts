@@ -1,7 +1,8 @@
 import { ACTIONS, getConnectedGamepads, PlayerInput, type Action } from '@playzin/sdk';
-import type { BluetoothDevice, CartridgeInfo, PlaytimeSummary, PowerAction, Profile, SaveSummary } from '@playzin/shared';
+import type { AudioOutput, BluetoothDevice, CartridgeInfo, PlaytimeSummary, PowerAction, Profile, SaveSummary } from '@playzin/shared';
 import type { Library, LibraryEntry } from '../library';
 import type { ConsoleState, ConsoleStore } from '../store';
+import { volumeBar, type AudioControl } from '../audio';
 import { BluetoothPanel } from './bluetooth-panel';
 import { pairedMessage } from './bluetooth-common';
 import { ControllersPanel } from './controllers-panel';
@@ -97,13 +98,17 @@ type Panel =
   | null;
 
 /** Linhas de Configurações, na ordem da tela. Bluetooth, atualização e backup abrem um painel próprio. */
-const SETTINGS_ROWS = ['screensaver', 'bluetooth', 'update', 'backup'] as const;
+const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup'] as const;
 type SettingsRow = (typeof SETTINGS_ROWS)[number];
+type SettingsPanel = 'bluetooth' | 'update' | 'backup';
+const opensPanel = (row: SettingsRow | undefined): row is SettingsPanel => row === 'bluetooth' || row === 'update' || row === 'backup';
 
 export interface HomeActions {
   play(cartridge: CartridgeInfo): void;
   /** Protetor de tela (o menu não responde enquanto ele está na tela; o tempo é escolhido em Configurações). */
   screensaver: Screensaver;
+  /** Volume e saída do som. */
+  audio: AudioControl;
 }
 
 /**
@@ -216,6 +221,7 @@ export class HomeUI {
     this.btPanel = new BluetoothPanel({
       store,
       sounds,
+      audio: actions.audio,
       toast: (text, kind) => this.showToast(text, kind),
       rerender: () => {
         if (this.panel === 'bluetooth') this.renderPanel();
@@ -553,6 +559,8 @@ export class HomeUI {
     // Tela Bluetooth e a linha Bluetooth de Configurações (quantos aparelhos conectados).
     if (state.bluetooth !== prev.bluetooth && (this.panel === 'bluetooth' || this.panel === 'settings')) this.renderPanel();
     if (state.wifi !== prev.wifi && this.panel === 'wifi') this.renderPanel();
+    // Volume/saída em Configurações; na tela Bluetooth, qual fone está tocando o som.
+    if (state.audio !== prev.audio && (this.panel === 'settings' || this.panel === 'bluetooth')) this.renderPanel();
     if (state.power !== prev.power && this.panel === 'power') this.renderPanel();
 
     if (state.notice && state.notice !== prev.notice) this.showToast(state.notice.text, state.notice.kind);
@@ -999,12 +1007,13 @@ export class HomeUI {
       const { cartridge } = this.store.get();
       this.el.panel.innerHTML = `
         <h2>${icons.settings} Configurações</h2>
+        ${this.renderSoundRows()}
         <div class="setting-row${this.isSettingsRow('screensaver') ? ' selected' : ''}">
           <span class="setting-name">Protetor de tela</span>
           <span class="setting-choice">
-            <button class="sc-prev" title="Menos tempo">${icons.chevronLeft}</button>
+            <button class="sc-prev" data-act="ss-prev" title="Menos tempo">${icons.chevronLeft}</button>
             <b>${screensaverLabel(this.actions.screensaver.setting)}</b>
-            <button class="sc-next" title="Mais tempo">${icons.chevronLeft}</button>
+            <button class="sc-next" data-act="ss-next" title="Mais tempo">${icons.chevronLeft}</button>
           </span>
           <span class="setting-help">${
             this.actions.screensaver.setting === 0
@@ -1045,8 +1054,17 @@ export class HomeUI {
           <dt>Jogos na lista</dt><dd>${this.library.list().length}</dd>
           <dt>Resolução</dt><dd>${window.innerWidth}×${window.innerHeight}</dd>
         </dl>`;
-      this.el.panel.querySelector('.sc-prev')?.addEventListener('click', () => this.changeScreensaver(-1));
-      this.el.panel.querySelector('.sc-next')?.addEventListener('click', () => this.changeScreensaver(1));
+      const clicks: Record<string, () => void> = {
+        'ss-prev': () => this.changeScreensaver(-1),
+        'ss-next': () => this.changeScreensaver(1),
+        'vol-down': () => this.changeVolume(-1),
+        'vol-up': () => this.changeVolume(1),
+        'out-prev': () => this.changeOutput(-1),
+        'out-next': () => this.changeOutput(1),
+      };
+      this.el.panel.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => {
+        b.addEventListener('click', () => clicks[b.dataset.act!]?.());
+      });
     }
   }
 
@@ -1104,10 +1122,16 @@ export class HomeUI {
     } else if (this.panel === 'saves') {
       html = (this.saves?.length ? hint('X', 'Apagar progresso') : '') + hint('B', 'Voltar');
     } else if (this.panel === 'settings') {
+      const row = SETTINGS_ROWS[this.settingsRow];
+      const ready = this.actions.audio.ready;
       html =
-        !this.isSettingsRow('screensaver')
-          ? hint('A', 'Abrir') + hint('B', 'Voltar')
-          : hint('↔', 'Protetor de tela') + hint('X', 'Ver agora') + hint('B', 'Voltar');
+        row === 'volume'
+          ? (ready ? hint('↔', 'Volume') : '') + hint('B', 'Voltar')
+          : row === 'output'
+            ? (ready && (this.store.get().audio?.outputs.length ?? 0) > 1 ? hint('↔', 'Trocar a saída') : '') + hint('B', 'Voltar')
+            : row !== 'screensaver'
+              ? hint('A', 'Abrir') + hint('B', 'Voltar')
+              : hint('↔', 'Protetor de tela') + hint('X', 'Ver agora') + hint('B', 'Voltar');
     } else if (this.panel) {
       html = hint('B', 'Voltar');
     } else if (this.row === 'profile') {
@@ -1127,8 +1151,69 @@ export class HomeUI {
     return SETTINGS_ROWS[this.settingsRow] === row;
   }
 
+  /** Volume e saída de som, no topo de Configurações. */
+  private renderSoundRows(): string {
+    const audio = this.store.get().audio;
+    const output = this.actions.audio.output;
+    const sel = (row: SettingsRow) => (this.isSettingsRow(row) ? ' selected' : '');
+    if (!audio?.available || !output) {
+      const problem = audio?.problem ?? (audio ? 'Nenhuma saída de som encontrada.' : 'Carregando…');
+      return `
+        <div class="setting-row${sel('volume')}">
+          <span class="setting-name">Volume</span>
+          <span class="setting-choice"><b>${audio ? 'Indisponível' : '…'}</b></span>
+          <span class="setting-help">${escapeHtml(problem)}</span>
+        </div>
+        <div class="setting-row${sel('output')}">
+          <span class="setting-name">Saída de som</span>
+          <span class="setting-choice"><b>—</b></span>
+          <span class="setting-help">Fones e caixas de som Bluetooth se pareiam em Bluetooth, logo abaixo.</span>
+        </div>`;
+    }
+    const many = audio.outputs.length > 1;
+    return `
+      <div class="setting-row${sel('volume')}">
+        <span class="setting-name">Volume</span>
+        <span class="setting-choice volume-choice">
+          <button class="sc-prev" data-act="vol-down" title="Mais baixo">${icons.chevronLeft}</button>
+          <span class="volume-icon">${audio.volume === 0 ? icons.volumeOff : icons.volume}</span>${volumeBar(audio.volume)}
+          <button class="sc-next" data-act="vol-up" title="Mais alto">${icons.chevronLeft}</button>
+        </span>
+        <span class="setting-help">Do som que sai em ${escapeHtml(output.name)}. Jogando, dá para mudar no menu rápido.</span>
+      </div>
+      <div class="setting-row${sel('output')}">
+        <span class="setting-name">Saída de som</span>
+        <span class="setting-choice">
+          ${many ? `<button class="sc-prev" data-act="out-prev" title="Saída anterior">${icons.chevronLeft}</button>` : ''}
+          <b class="output-name">${outputIcon(output)}${escapeHtml(output.name)}</b>
+          ${many ? `<button class="sc-next" data-act="out-next" title="Próxima saída">${icons.chevronLeft}</button>` : ''}
+        </span>
+        <span class="setting-help">${
+          output.kind === 'bluetooth'
+            ? 'Quando o fone desconectar, o som volta sozinho para a TV.'
+            : 'Um fone ou caixa de som Bluetooth vira a saída sozinho quando conecta (pareie em Bluetooth, logo abaixo).'
+        }</span>
+      </div>`;
+  }
+
+  /** ←/→ na linha Volume. */
+  private changeVolume(direction: -1 | 1): void {
+    if (this.actions.audio.step(direction)) {
+      this.sounds.move(); // já no volume novo: serve de amostra
+      this.renderPanel();
+    }
+  }
+
+  /** ←/→ na linha Saída de som. */
+  private changeOutput(direction: -1 | 1): void {
+    if (this.actions.audio.cycleOutput(direction)) {
+      this.sounds.move();
+      this.renderPanel();
+    }
+  }
+
   /** A em Configurações: Bluetooth, atualização e backup abrem o painel deles. */
-  private openFromSettings(panel: 'bluetooth' | 'update' | 'backup'): void {
+  private openFromSettings(panel: SettingsPanel): void {
     this.sounds.select();
     this.closePanel(true);
     this.openPanel(panel);
@@ -1314,8 +1399,12 @@ export class HomeUI {
         }
       }
       const row = SETTINGS_ROWS[this.settingsRow];
-      if (row !== 'screensaver' && row && this.input.justPressed('confirm')) return this.openFromSettings(row);
+      if (opensPanel(row) && this.input.justPressed('confirm')) return this.openFromSettings(row);
       if (this.input.justPressed('confirm')) return this.closePanel();
+      if (row === 'volume' && this.repeatPressed('left')) this.changeVolume(-1);
+      if (row === 'volume' && this.repeatPressed('right')) this.changeVolume(1);
+      if (row === 'output' && this.input.justPressed('left')) this.changeOutput(-1);
+      if (row === 'output' && this.input.justPressed('right')) this.changeOutput(1);
       if (row === 'screensaver' && this.repeatPressed('left')) this.changeScreensaver(-1);
       if (row === 'screensaver' && this.repeatPressed('right')) this.changeScreensaver(1);
       if (this.input.justPressed('action')) this.actions.screensaver.start();
@@ -1449,4 +1538,9 @@ function bluetoothSummary(bt: ConsoleState['bluetooth']): string {
   const on = others.filter((d) => d.connected).length;
   if (others.length === 0) return 'Nenhum aparelho';
   return on > 0 ? `${on} conectado${on > 1 ? 's' : ''}` : `${others.length} pareado${others.length > 1 ? 's' : ''}`;
+}
+
+/** Ícone da saída de som (TV, fone com fio ou Bluetooth). */
+function outputIcon(o: AudioOutput): string {
+  return o.kind === 'hdmi' ? icons.tv : o.kind === 'bluetooth' || o.kind === 'jack' ? icons.headphones : icons.volume;
 }

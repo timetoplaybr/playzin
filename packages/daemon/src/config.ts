@@ -11,6 +11,7 @@ export type SourceMode = 'auto' | 'dir' | 'udisks';
 export type BluetoothMode = 'auto' | 'bluez' | 'mock' | 'none';
 export type WifiMode = 'auto' | 'networkmanager' | 'mock' | 'none';
 export type PowerMode = 'auto' | 'logind' | 'mock' | 'none';
+export type AudioMode = 'auto' | 'pipewire' | 'mock' | 'none';
 
 export interface DaemonConfig {
   host: string;
@@ -41,6 +42,11 @@ export interface DaemonConfig {
    * (o console de verdade); fora disso, simulado, para não desligar o computador de quem desenvolve.
    */
   power: PowerMode;
+  /**
+   * Som (volume, saída, fones Bluetooth). auto = PipeWire se estiver instalado; sem ele, simulado
+   * fora do systemd (o PC de quem desenvolve) e nenhum no console.
+   */
+  audio: AudioMode;
   /** Celular como controle: porta aberta para a rede de casa (só a página do controle). */
   phone: { enabled: boolean; host: string; port: number };
   /** Atualização do sistema pelo Wi-Fi (GitHub Releases, com assinatura). */
@@ -108,6 +114,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     autoPair: parseBool(arg(argv, 'autopair') ?? env.PLAYZIN_BT_AUTOPAIR),
     wifi: parseWifi(arg(argv, 'wifi') ?? env.PLAYZIN_WIFI ?? 'auto'),
     power: parsePower(arg(argv, 'power') ?? env.PLAYZIN_POWER ?? 'auto'),
+    audio: parseAudio(arg(argv, 'audio') ?? env.PLAYZIN_AUDIO ?? 'auto'),
     update: {
       mode: parseUpdateMode(arg(argv, 'update') ?? env.PLAYZIN_UPDATE ?? 'auto'),
       url: env.PLAYZIN_UPDATE_URL ?? DEFAULT_UPDATE_URL,
@@ -141,6 +148,13 @@ function parsePower(value: string): PowerMode {
     throw new Error(`Energia inválida: "${value}" (use auto, logind, mock ou none)`);
   }
   return value as PowerMode;
+}
+
+function parseAudio(value: string): AudioMode {
+  if (!['auto', 'pipewire', 'mock', 'none'].includes(value)) {
+    throw new Error(`Som inválido: "${value}" (use auto, pipewire, mock ou none)`);
+  }
+  return value as AudioMode;
 }
 
 /** O latest.json da versão mais nova publicada no GitHub Releases do projeto. */

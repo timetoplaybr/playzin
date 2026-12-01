@@ -155,9 +155,39 @@ export interface BluetoothState {
   scanning: boolean;
   /** Pareamento automático: o console liga sem controle conhecido e pareia o primeiro que achar. */
   autoPair: boolean;
-  /** Só aparelhos de entrada (controles, teclados, mouses) e os já pareados. */
+  /** Controles, teclados, mouses, fones e caixas de som, e os já pareados. */
   devices: BluetoothDevice[];
 }
+
+/** Para onde o som do console vai. */
+export type AudioOutputKind = 'hdmi' | 'jack' | 'bluetooth' | 'other';
+
+export interface AudioOutput {
+  /** Identificador estável da saída (o nome do nó no PipeWire). */
+  id: string;
+  /** Nome para a TV: "TV (HDMI)", "Saída de fone (P2)" ou o nome do fone Bluetooth. */
+  name: string;
+  kind: AudioOutputKind;
+  /** Endereço do aparelho, quando a saída é Bluetooth. */
+  address?: string;
+}
+
+export interface AudioState {
+  /** O console controla o som? (Precisa do PipeWire no Pi; no PC, só o simulado.) */
+  available: boolean;
+  /** "pipewire" no Raspberry Pi, "mock" no som simulado, "none" sem controle de som. */
+  backend: 'pipewire' | 'mock' | 'none';
+  outputs: AudioOutput[];
+  /** id da saída em uso (null = nenhuma). */
+  current: string | null;
+  /** Volume da saída em uso, 0–100. */
+  volume: number;
+  /** Por que não dá para controlar o som agora (para mostrar em Configurações). */
+  problem?: string;
+}
+
+/** Volume muda de 5 em 5 (setas em Configurações e no menu rápido). */
+export const VOLUME_STEP = 5;
 
 export interface WifiNetwork {
   ssid: string;
@@ -381,6 +411,9 @@ export type ServerMessage =
   | { type: 'bluetooth'; state: BluetoothState }
   | { type: 'bluetooth-paired'; device: BluetoothDevice; auto: boolean }
   | { type: 'bluetooth-error'; message: string; address?: string }
+  | { type: 'audio'; state: AudioState }
+  /** O som trocou de saída sozinho: um fone conectou (vai para ele) ou desconectou (volta para a TV). */
+  | { type: 'audio-switched'; output: AudioOutput; reason: 'connected' | 'disconnected'; from?: string }
   | { type: 'wifi'; state: WifiState }
   | { type: 'wifi-connected'; ssid: string }
   | { type: 'wifi-error'; message: string; ssid?: string; wrongPassword?: boolean }

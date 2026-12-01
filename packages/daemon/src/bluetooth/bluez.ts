@@ -348,11 +348,15 @@ function errorName(err: unknown): string {
 /** Erros do BlueZ → mensagens para a TV. */
 function translate(err: unknown, action: string): BluetoothError {
   const text = errorName(err);
+  // Fone ou caixa de som sem o PipeWire rodando: o BlueZ não tem como tocar áudio nele.
+  if (/profile-unavailable|ProfileUnavailable/i.test(text)) {
+    return new BluetoothError('Pareado, mas o som pelo Bluetooth não está funcionando neste console. Rode o setup de novo no Pi (sudo ./scripts/pi/setup.sh).');
+  }
   if (/timeout|AuthenticationTimeout/i.test(text)) {
-    return new BluetoothError(`Demorou demais para ${action}. Coloque o controle em modo de pareamento e tente de novo.`);
+    return new BluetoothError(`Demorou demais para ${action}. Coloque o aparelho em modo de pareamento e tente de novo.`);
   }
   if (/Authentication(Failed|Canceled|Rejected)|ConnectionAttemptFailed|Page Timeout|not available|DoesNotExist/i.test(text)) {
-    return new BluetoothError(`Não consegui ${action}. Coloque o controle em modo de pareamento, perto do console, e tente de novo.`);
+    return new BluetoothError(`Não consegui ${action}. Ligue o aparelho em modo de pareamento, perto do console, e tente de novo.`);
   }
   if (/NotReady|rfkill|Blocked/i.test(text)) {
     return new BluetoothError('O Bluetooth do console está desligado ou bloqueado.');

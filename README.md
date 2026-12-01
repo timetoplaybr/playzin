@@ -72,8 +72,8 @@ Playzin aparece letra por letra e toca um acorde. Qualquer botão, tecla ou cliq
 - **Ícones de sistema:** Controles (pareamento dos controles), Wi-Fi (escolher a rede), Atividade (tempo
   de jogo do perfil, jogo a jogo, e quanto cada perfil jogou de cada um), Capturas (o álbum de
   capturas de tela, veja [Capturas de tela](#capturas-de-tela)), Dados salvos (progresso de cada
-  jogo, com opção de apagar), Configurações (protetor de tela, Bluetooth para fones, teclados e
-  mouses, atualização, backup, versão, status), Tela cheia (também pela tecla **F**)
+  jogo, com opção de apagar), Configurações (volume e saída de som, protetor de tela, Bluetooth
+  para fones, teclados e mouses, atualização, backup, versão, status), Tela cheia (também pela tecla **F**)
   e Desligar (veja [Desligar e reiniciar](#desligar-e-reiniciar)).
   O botão de tela cheia some quando o navegador já ocupa a tela toda (modo quiosque do Pi, F11).
   No Chrome/Edge, em tela cheia o Esc continua indo para o jogo; para sair, segure Esc ou use o botão.
@@ -289,8 +289,16 @@ de jogo.
 
 **Fones, teclados e mouses:** ficam em **Configurações → Bluetooth**, separados em Áudio, Teclados e
 mouses e Outros, como no PS5 e no Switch. **Adicionar aparelho** procura tudo, menos controles, e
-pareia do mesmo jeito (A no aparelho, X duas vezes para esquecer). Fones e caixas de som já aparecem
-na busca, mas ainda não dá para parear: o som pelo Bluetooth é a próxima etapa (veja o BACKLOG).
+pareia do mesmo jeito (A no aparelho, X duas vezes para esquecer). Um aparelho pareado mas desligado
+ganha **A = Conectar** (para fones que não reconectam sozinhos).
+
+**Som:** em **Configurações**, as duas primeiras linhas são **Volume** (←/→, de 5 em 5) e **Saída de
+som** (←/→ entre TV, saída P2 e os fones Bluetooth conectados). Jogando, o volume também fica no
+**menu rápido**. Um fone ou caixa de som Bluetooth vira a saída **sozinho** quando conecta ("Som
+saindo por: …"), e quando ele desconecta o som **volta** para onde estava antes, com um aviso na TV.
+Com o fone conectado dá para voltar à TV em Saída de som, e depois devolver o som ao fone com
+**A = Usar para o som** na tela Bluetooth. No Pi, quem toca o som é o **PipeWire** (instalado pelo
+`setup.sh`); o daemon muda volume e saída com `wpctl`.
 
 **Ordem dos jogadores:** em Controles → **Mudar a ordem dos jogadores**, cada pessoa aperta **A**
 no próprio controle, na ordem (o primeiro vira o Jogador 1, e assim por diante, até 4). O controle
@@ -392,7 +400,8 @@ systemd (o console) ou com `PLAYZIN_POWER=logind`.
 
 ## Testando no PC com Bluetooth e Wi-Fi simulados
 
-No computador, as telas de Controles e Wi-Fi não mexem no Bluetooth nem no Wi-Fi de verdade.
+No computador, as telas de Controles e Wi-Fi não mexem no Bluetooth nem no Wi-Fi de verdade (e o
+som é sempre simulado: o volume da tela não mexe no do PC).
 Para usá-las e testá-las, há versões simuladas:
 
 ```bash
@@ -403,6 +412,8 @@ npm run start:simulado
   teclado, um mouse e uma caixa de som. O 8BitDo falha na primeira tentativa. Bateria:
   o Xbox tem 80%, o DualSense começa em 16% e perde 1% a cada 20 s (para ver o aviso de bateria
   fraca), o 8BitDo não informa.
+- Som: saídas "TV (HDMI)" (60%) e "Saída de fone (P2)". Parear a caixa JBL cria a saída dela (40%)
+  e o som vai para ela; esquecer a JBL faz o som voltar, com o aviso.
 - Wi-Fi: começa conectado em "Casa do Diego"; a senha das redes protegidas é `playzin123`
   (qualquer outra dá "senha incorreta"); "Cafeteria Livre" é aberta.
 
@@ -573,6 +584,7 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 | `PLAYZIN_UPDATE` | `auto` | Atualização pelo Wi-Fi: `auto` (só no console instalado pelo `setup.sh`), `off` (desliga) ou `force` (testes) |
 | `PLAYZIN_UPDATE_URL` | GitHub Releases do projeto | Onde está o `latest.json` das versões |
 | `PLAYZIN_INSTALL_ROOT` | `/opt/playzin` | Pasta com `releases/` e o link `current` |
+| `PLAYZIN_AUDIO` | `auto` (Pi: `pipewire`) | Volume e saída de som: `auto` (PipeWire se estiver instalado; senão simulado fora do systemd), `pipewire`, `mock` ou `none`. Também `--audio=mock` |
 | `PLAYZIN_POWER` | `auto` (Pi: `logind`) | Desligar/reiniciar pela tela: `auto` (logind só rodando como serviço do systemd; senão simulado), `logind`, `mock` ou `none`. Também `--power=mock` |
 | `PLAYZIN_SAVES_DIR` | `.playzin-data/saves` (Pi: `/var/lib/playzin/saves`) | Onde ficam os saves dos jogos |
 | `PLAYZIN_PROFILES_FILE` | `profiles.json` ao lado da pasta de saves | Lista de perfis do console |
@@ -603,7 +615,8 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 - [x] Comando `playzin` (init, build, check, insert, eject, pack) e SDK em `playzin/sdk`
 - [x] Pareamento Bluetooth pela tela do console (com pareamento automático e Bluetooth simulado)
 - [x] Tela Bluetooth em Configurações para fones, teclados e mouses (Controles fica só com controles)
-- [ ] Som pelo Bluetooth (fones e caixas de som)
+- [x] Volume e saída de som (Configurações e menu rápido), com som pelo Bluetooth (PipeWire)
+- [ ] Testar o som de verdade (PipeWire: HDMI, P2 e fones Bluetooth) no Raspberry Pi
 - [x] Escolha do Wi-Fi pela tela do console, com teclado virtual
 - [ ] Testar o Bluetooth de verdade (BlueZ) no Raspberry Pi
 - [ ] Testar o Wi-Fi de verdade (NetworkManager) no Raspberry Pi

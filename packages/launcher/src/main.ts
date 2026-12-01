@@ -1,4 +1,5 @@
 import type { CartridgeInfo } from '@playzin/shared';
+import { AudioControl } from './audio';
 import { DaemonConnection } from './connection';
 import { watchCursor } from './cursor';
 import { GameFrame } from './game-frame';
@@ -41,6 +42,13 @@ fitStage();
 // ---- Avisos por cima do jogo (bateria fraca, conquistas) ----
 const gameToast = new GameToast();
 
+// ---- Som: volume e saída (Configurações e menu rápido) ----
+const audio = new AudioControl(store, (message) => {
+  sounds.error();
+  if (frame.isOpen) gameToast.show(message);
+  else home.showError(message);
+});
+
 // ---- Jogo do cartucho (iframe) ----
 const frame = new GameFrame(() => {
   // Voltou do jogo pelo atalho ou pelo SDK: o cartucho continua inserido.
@@ -49,7 +57,7 @@ const frame = new GameFrame(() => {
   sounds.back();
   const { cartridge } = store.get();
   store.update({ status: cartridge ? 'ready' : 'empty' });
-}, sounds, gameToast);
+}, sounds, gameToast, audio);
 fitStage(); // o menu rápido e o aviso por cima do jogo acabaram de entrar na página
 
 function play(cartridge: CartridgeInfo): void {
@@ -78,7 +86,7 @@ const screensaver = new Screensaver({
 frame.onGameWindow = (win) => screensaver.watchGame(win);
 frame.inputBlocked = () => screensaver.blocksInput;
 
-const home = new HomeUI(stage, store, library, sounds, { play, screensaver });
+const home = new HomeUI(stage, store, library, sounds, { play, screensaver, audio });
 
 // ---- Celular como controle ----
 onPhoneRumble((id, ms) => connection.send({ type: 'phone-rumble', id, ms }));
@@ -176,6 +184,19 @@ connection.onMessage((msg) => {
     case 'wifi':
       store.update({ wifi: msg.state });
       break;
+    case 'audio':
+      store.update({ audio: audio.receive(msg.state) });
+      break;
+    case 'audio-switched': {
+      // Fone conectou (o som foi para ele) ou desconectou (voltou para a TV): avisa onde estiver.
+      const text =
+        msg.reason === 'connected'
+          ? `Som saindo por: ${msg.output.name}`
+          : `${msg.from ?? 'O fone'} desconectou: o som voltou para ${msg.output.name}`;
+      if (frame.isOpen) gameToast.info(text);
+      else home.notify(text);
+      break;
+    }
     case 'power':
       store.update({ power: msg.state });
       break;
