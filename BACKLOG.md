@@ -11,7 +11,8 @@ conquistas, celular como controle...) · **G** = várias etapas.
 Menu rápido · desligar e reiniciar pela tela · ordem dos jogadores e bateria dos controles ·
 conquistas · capturas de tela · protetor de tela · remapear botões (todos os controles ou por
 modelo) · celular como controle · página de detalhes do jogo · atualização do sistema pelo Wi-Fi ·
-backup dos saves no pendrive · fundo com a arte do jogo.
+backup dos saves no pendrive · fundo com a arte do jogo · tela Bluetooth para fones,
+teclados e mouses (separada de Controles).
 
 ## Prioridade sugerida
 
@@ -29,7 +30,7 @@ no SDK).
 |---|---|---|---|
 | **Controle dos pais / limite de tempo** | Switch (app de controle parental), Xbox Family | Limite diário e horários por perfil, usando o tempo de jogo que já é contado. Aviso "faltam 10 min" por cima do jogo, pausa quando acaba e PIN para liberar. Perfis de criança e de adulto. | M |
 | **Mandar captura para o celular** | Botão Share (PS5, Switch) | No álbum, "Enviar para o celular" mostra um QR code e o celular baixa a imagem. Reaproveita a porta dos celulares. Hoje as capturas não saem do console. | P |
-| **Volume e saída de áudio** | Todos | Volume no menu rápido e em Configurações (PipeWire/ALSA no Pi). Saída HDMI ou fone de 3,5 mm. | P–M |
+| **Volume, saída de áudio e som pelo Bluetooth** | Todos (Switch: "Áudio Bluetooth") | Volume no menu rápido e em Configurações, e escolher a saída: TV (HDMI), fone de 3,5 mm ou um fone/caixa Bluetooth, voltando para a TV sozinho quando o fone desconecta. Precisa instalar o PipeWire no Pi pelo `setup.sh`. A tela Configurações → Bluetooth já lista os fones; falta parear e tocar o som. | M |
 | **HDMI-CEC** | PS5, Switch | Ligar o console liga a TV, desligar deixa a TV em espera, e o controle remoto da TV navega no menu. No Pi sai quase de graça (`cec-ctl`). | M |
 
 ## Para o console parecer mais vivo

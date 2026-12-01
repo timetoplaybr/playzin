@@ -125,7 +125,8 @@ export interface CartridgeInfo {
 }
 
 /** Tipo de dispositivo Bluetooth, deduzido do ícone/classe que o próprio aparelho anuncia. */
-export type BluetoothKind = 'gamepad' | 'keyboard' | 'mouse' | 'other';
+/** audio = fones, headsets e caixas de som. */
+export type BluetoothKind = 'gamepad' | 'keyboard' | 'mouse' | 'audio' | 'other';
 
 export interface BluetoothDevice {
   /** Endereço MAC (ex.: "AA:BB:CC:DD:EE:FF"). */

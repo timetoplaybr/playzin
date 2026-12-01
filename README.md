@@ -69,10 +69,11 @@ Playzin aparece letra por letra e toca um acorde. Qualquer botão, tecla ou cliq
   dados do jogo quando ele entra.
 - **Perfil:** o avatar no canto superior esquerdo mostra quem está jogando; suba até ele (ou clique)
   para trocar de perfil. Veja [Perfis](#perfis-até-4-pessoas-por-console).
-- **Ícones de sistema:** Controles (pareamento Bluetooth), Wi-Fi (escolher a rede), Atividade (tempo
+- **Ícones de sistema:** Controles (pareamento dos controles), Wi-Fi (escolher a rede), Atividade (tempo
   de jogo do perfil, jogo a jogo, e quanto cada perfil jogou de cada um), Capturas (o álbum de
   capturas de tela, veja [Capturas de tela](#capturas-de-tela)), Dados salvos (progresso de cada
-  jogo, com opção de apagar), Configurações (protetor de tela, versão, status), Tela cheia (também pela tecla **F**)
+  jogo, com opção de apagar), Configurações (protetor de tela, Bluetooth para fones, teclados e
+  mouses, atualização, backup, versão, status), Tela cheia (também pela tecla **F**)
   e Desligar (veja [Desligar e reiniciar](#desligar-e-reiniciar)).
   O botão de tela cheia some quando o navegador já ocupa a tela toda (modo quiosque do Pi, F11).
   No Chrome/Edge, em tela cheia o Esc continua indo para o jogo; para sair, segure Esc ou use o botão.
@@ -283,8 +284,13 @@ O pareamento é feito pela tela do console, sem terminal: **Controles → Adicio
 2. Ele aparece em "Encontrados"; escolha e aperte **A**.
 3. O console pareia, marca como confiável e conecta. Daí em diante, basta ligar o controle.
 
-Em Controles também dá para **esquecer** um controle (X duas vezes). A lista mostra só controles,
-teclados e mouses (fones e caixas de som ficam de fora).
+Em Controles também dá para **esquecer** um controle (X duas vezes). Essa tela mostra só controles
+de jogo.
+
+**Fones, teclados e mouses:** ficam em **Configurações → Bluetooth**, separados em Áudio, Teclados e
+mouses e Outros, como no PS5 e no Switch. **Adicionar aparelho** procura tudo, menos controles, e
+pareia do mesmo jeito (A no aparelho, X duas vezes para esquecer). Fones e caixas de som já aparecem
+na busca, mas ainda não dá para parear: o som pelo Bluetooth é a próxima etapa (veja o BACKLOG).
 
 **Ordem dos jogadores:** em Controles → **Mudar a ordem dos jogadores**, cada pessoa aperta **A**
 no próprio controle, na ordem (o primeiro vira o Jogador 1, e assim por diante, até 4). O controle
@@ -393,7 +399,8 @@ Para usá-las e testá-las, há versões simuladas:
 npm run start:simulado
 ```
 
-- Bluetooth: quatro aparelhos aparecem na busca; o 8BitDo falha na primeira tentativa. Bateria:
+- Bluetooth: na busca de Controles aparecem três controles; na de Configurações → Bluetooth, um
+  teclado, um mouse e uma caixa de som. O 8BitDo falha na primeira tentativa. Bateria:
   o Xbox tem 80%, o DualSense começa em 16% e perde 1% a cada 20 s (para ver o aviso de bateria
   fraca), o 8BitDo não informa.
 - Wi-Fi: começa conectado em "Casa do Diego"; a senha das redes protegidas é `playzin123`
@@ -595,6 +602,8 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 - [x] Scripts de instalação do Pi (systemd + cage + Chromium + polkit)
 - [x] Comando `playzin` (init, build, check, insert, eject, pack) e SDK em `playzin/sdk`
 - [x] Pareamento Bluetooth pela tela do console (com pareamento automático e Bluetooth simulado)
+- [x] Tela Bluetooth em Configurações para fones, teclados e mouses (Controles fica só com controles)
+- [ ] Som pelo Bluetooth (fones e caixas de som)
 - [x] Escolha do Wi-Fi pela tela do console, com teclado virtual
 - [ ] Testar o Bluetooth de verdade (BlueZ) no Raspberry Pi
 - [ ] Testar o Wi-Fi de verdade (NetworkManager) no Raspberry Pi

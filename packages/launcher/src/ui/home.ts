@@ -2,6 +2,8 @@ import { ACTIONS, getConnectedGamepads, PlayerInput, type Action } from '@playzi
 import type { BluetoothDevice, CartridgeInfo, PlaytimeSummary, PowerAction, Profile, SaveSummary } from '@playzin/shared';
 import type { Library, LibraryEntry } from '../library';
 import type { ConsoleState, ConsoleStore } from '../store';
+import { BluetoothPanel } from './bluetooth-panel';
+import { pairedMessage } from './bluetooth-common';
 import { ControllersPanel } from './controllers-panel';
 import { VirtualKeyboard } from './keyboard';
 import { avatarHtml, ProfileScreen } from './profiles';
@@ -79,7 +81,24 @@ function canGoFullscreen(): boolean {
   return !coversScreen;
 }
 
-type Panel = 'controllers' | 'wifi' | 'activity' | 'trophies' | 'captures' | 'saves' | 'settings' | 'power' | 'game' | 'update' | 'backup' | null;
+type Panel =
+  | 'controllers'
+  | 'bluetooth'
+  | 'wifi'
+  | 'activity'
+  | 'trophies'
+  | 'captures'
+  | 'saves'
+  | 'settings'
+  | 'power'
+  | 'game'
+  | 'update'
+  | 'backup'
+  | null;
+
+/** Linhas de Configurações, na ordem da tela. Bluetooth, atualização e backup abrem um painel próprio. */
+const SETTINGS_ROWS = ['screensaver', 'bluetooth', 'update', 'backup'] as const;
+type SettingsRow = (typeof SETTINGS_ROWS)[number];
 
 export interface HomeActions {
   play(cartridge: CartridgeInfo): void;
@@ -101,6 +120,8 @@ export class HomeUI {
   private focusKey: string | null = null;
   private panel: Panel = null;
   private readonly ctrlPanel: ControllersPanel;
+  /** Fones, teclados e mouses (Configurações → Bluetooth). */
+  private readonly btPanel: BluetoothPanel;
   private readonly wifiPanel: WifiPanel;
   private readonly activityPanel: ActivityPanel;
   private readonly capturesPanel: CapturesPanel;
@@ -109,7 +130,7 @@ export class HomeUI {
   private readonly gamePage: GamePage;
   private readonly updatePanel: UpdatePanel;
   private readonly backupPanel: BackupPanel;
-  /** Configurações: 0 = protetor de tela, 1 = atualização do sistema, 2 = backup no pendrive. */
+  /** Linha selecionada em Configurações (índice em SETTINGS_ROWS). */
   private settingsRow = 0;
   /** Ao fechar o álbum aberto pela página do jogo, volta para ela. */
   private returnToGame: string | null = null;
@@ -192,6 +213,15 @@ export class HomeUI {
       panel: q('.panel'),
     };
 
+    this.btPanel = new BluetoothPanel({
+      store,
+      sounds,
+      toast: (text, kind) => this.showToast(text, kind),
+      rerender: () => {
+        if (this.panel === 'bluetooth') this.renderPanel();
+        this.renderHints();
+      },
+    });
     this.ctrlPanel = new ControllersPanel({
       store,
       sounds,
@@ -375,9 +405,14 @@ export class HomeUI {
     this.wifiPanel.onError(message, ssid, wrongPassword);
   }
 
-  /** Um controle Bluetooth acabou de ser pareado (aviso do daemon). */
+  /** Um aparelho Bluetooth acabou de ser pareado (aviso do daemon): controles e o resto têm telas separadas. */
   onBluetoothPaired(device: BluetoothDevice, auto: boolean): void {
-    this.ctrlPanel.onPaired(device, auto);
+    this.sounds.insert();
+    this.showToast(pairedMessage(device, auto));
+    if (device.kind === 'gamepad') this.ctrlPanel.onPaired(device);
+    else this.btPanel.onPaired(device);
+    if (this.panel === 'controllers' || this.panel === 'bluetooth') this.renderPanel();
+    this.renderHints();
   }
 
   // ---------------------------------------------------------------- perfis
@@ -515,6 +550,8 @@ export class HomeUI {
       if (this.panel === 'settings') this.renderPanel();
     }
     if (state.bluetooth !== prev.bluetooth || state.phonePads !== prev.phonePads || state.phonePairing !== prev.phonePairing) this.updatePads();
+    // Tela Bluetooth e a linha Bluetooth de Configurações (quantos aparelhos conectados).
+    if (state.bluetooth !== prev.bluetooth && (this.panel === 'bluetooth' || this.panel === 'settings')) this.renderPanel();
     if (state.wifi !== prev.wifi && this.panel === 'wifi') this.renderPanel();
     if (state.power !== prev.power && this.panel === 'power') this.renderPanel();
 
@@ -806,6 +843,7 @@ export class HomeUI {
     this.el.panel.scrollTop = 0;
     if (panel === 'game' && gameId) this.gamePage.open(gameId);
     if (panel === 'controllers') this.ctrlPanel.open();
+    if (panel === 'bluetooth') this.btPanel.open();
     if (panel === 'wifi') this.wifiPanel.open();
     if (panel === 'activity') this.activityPanel.open();
     if (panel === 'captures') this.capturesPanel.open(gameId);
@@ -833,6 +871,7 @@ export class HomeUI {
     if (!this.panel) return;
     const closing = this.panel;
     if (closing === 'controllers') this.ctrlPanel.close();
+    if (closing === 'bluetooth') this.btPanel.close();
     if (closing === 'wifi') this.wifiPanel.close();
     if (closing === 'captures') this.capturesPanel.close();
     if (closing === 'game') this.gamePage.close();
@@ -844,9 +883,9 @@ export class HomeUI {
     const back = this.returnToGame;
     this.returnToGame = null;
     if (!quiet && closing === 'captures' && back) this.openPanel('game', back);
-    // Saiu da atualização: volta para Configurações (de onde ela abre).
-    if (!quiet && (closing === 'update' || closing === 'backup')) {
-      this.settingsRow = closing === 'update' ? 1 : 2;
+    // Saiu do Bluetooth, da atualização ou do backup: volta para Configurações (de onde eles abrem).
+    if (!quiet && (closing === 'bluetooth' || closing === 'update' || closing === 'backup')) {
+      this.settingsRow = SETTINGS_ROWS.indexOf(closing);
       this.openPanel('settings');
     }
   }
@@ -936,6 +975,9 @@ export class HomeUI {
     } else if (this.panel === 'controllers') {
       this.ctrlPanel.render(this.el.panel);
       this.renderHints();
+    } else if (this.panel === 'bluetooth') {
+      this.btPanel.render(this.el.panel);
+      this.renderHints();
     } else if (this.panel === 'wifi') {
       this.wifiPanel.render(this.el.panel);
       this.renderHints();
@@ -957,7 +999,7 @@ export class HomeUI {
       const { cartridge } = this.store.get();
       this.el.panel.innerHTML = `
         <h2>${icons.settings} Configurações</h2>
-        <div class="setting-row${this.settingsRow === 0 ? ' selected' : ''}" data-row="0">
+        <div class="setting-row${this.isSettingsRow('screensaver') ? ' selected' : ''}">
           <span class="setting-name">Protetor de tela</span>
           <span class="setting-choice">
             <button class="sc-prev" title="Menos tempo">${icons.chevronLeft}</button>
@@ -970,7 +1012,12 @@ export class HomeUI {
               : 'Sem ninguém mexer nesse tempo, a tela escurece e mostra só o relógio. Jogando, espera pelo menos 15 minutos.'
           }</span>
         </div>
-        <div class="setting-row${this.settingsRow === 1 ? ' selected' : ''}" data-row="1">
+        <div class="setting-row${this.isSettingsRow('bluetooth') ? ' selected' : ''}">
+          <span class="setting-name">Bluetooth</span>
+          <span class="setting-choice"><b>${bluetoothSummary(this.store.get().bluetooth)}</b></span>
+          <span class="setting-help">Fones, teclados e mouses sem fio. Os controles ficam em Controles.</span>
+        </div>
+        <div class="setting-row${this.isSettingsRow('update') ? ' selected' : ''}">
           <span class="setting-name">Atualização do sistema</span>
           <span class="setting-choice"><b>${updateSummary(this.store.get().update)}</b></span>
           <span class="setting-help">${
@@ -979,7 +1026,7 @@ export class HomeUI {
               : 'Aperte A para procurar uma versão nova (o console também procura sozinho uma vez por dia).'
           }</span>
         </div>
-        <div class="setting-row${this.settingsRow === 2 ? ' selected' : ''}" data-row="2">
+        <div class="setting-row${this.isSettingsRow('backup') ? ' selected' : ''}">
           <span class="setting-name">Backup no pendrive</span>
           <span class="setting-choice"><b>${this.store.get().backup?.drive ? escapeHtml(this.store.get().backup!.drive!.name) : 'Sem pendrive'}</b></span>
           <span class="setting-help">${
@@ -1036,6 +1083,8 @@ export class HomeUI {
       html = this.profileScreen.hints(hint);
     } else if (this.panel === 'controllers') {
       html = this.ctrlPanel.hints(hint);
+    } else if (this.panel === 'bluetooth') {
+      html = this.btPanel.hints(hint);
     } else if (this.panel === 'wifi') {
       html = this.wifiPanel.hints(hint);
     } else if (this.panel === 'activity') {
@@ -1056,7 +1105,7 @@ export class HomeUI {
       html = (this.saves?.length ? hint('X', 'Apagar progresso') : '') + hint('B', 'Voltar');
     } else if (this.panel === 'settings') {
       html =
-        this.settingsRow >= 1
+        !this.isSettingsRow('screensaver')
           ? hint('A', 'Abrir') + hint('B', 'Voltar')
           : hint('↔', 'Protetor de tela') + hint('X', 'Ver agora') + hint('B', 'Voltar');
     } else if (this.panel) {
@@ -1074,16 +1123,15 @@ export class HomeUI {
     this.el.hints.innerHTML = html;
   }
 
-  private openBackup(): void {
-    this.sounds.select();
-    this.closePanel(true);
-    this.openPanel('backup');
+  private isSettingsRow(row: SettingsRow): boolean {
+    return SETTINGS_ROWS[this.settingsRow] === row;
   }
 
-  private openUpdate(): void {
+  /** A em Configurações: Bluetooth, atualização e backup abrem o painel deles. */
+  private openFromSettings(panel: 'bluetooth' | 'update' | 'backup'): void {
     this.sounds.select();
     this.closePanel(true);
-    this.openPanel('update');
+    this.openPanel(panel);
   }
 
   /** ←/→ em Configurações: tempo do protetor de tela. */
@@ -1229,6 +1277,14 @@ export class HomeUI {
       if (result === 'close') this.closePanel();
       return;
     }
+    if (this.panel === 'bluetooth') {
+      const result = this.btPanel.handleInput({
+        justPressed: (a) => this.input.justPressed(a),
+        repeatPressed: (a) => this.repeatPressed(a),
+      });
+      if (result === 'close') this.closePanel();
+      return;
+    }
     if (this.panel === 'saves') {
       if (this.input.justPressed('back')) return this.closePanel();
       if (this.input.justPressed('action')) void this.deleteSelectedSave();
@@ -1249,7 +1305,7 @@ export class HomeUI {
       if (this.input.justPressed('back')) return this.closePanel();
       for (const [action, dy] of [['up', -1], ['down', 1]] as const) {
         if (!this.repeatPressed(action)) continue;
-        const next = clamp(this.settingsRow + dy, 0, 2);
+        const next = clamp(this.settingsRow + dy, 0, SETTINGS_ROWS.length - 1);
         if (next !== this.settingsRow) {
           this.settingsRow = next;
           this.sounds.move();
@@ -1257,11 +1313,11 @@ export class HomeUI {
           this.renderHints();
         }
       }
-      if (this.settingsRow === 1 && this.input.justPressed('confirm')) return this.openUpdate();
-      if (this.settingsRow === 2 && this.input.justPressed('confirm')) return this.openBackup();
+      const row = SETTINGS_ROWS[this.settingsRow];
+      if (row !== 'screensaver' && row && this.input.justPressed('confirm')) return this.openFromSettings(row);
       if (this.input.justPressed('confirm')) return this.closePanel();
-      if (this.settingsRow === 0 && this.repeatPressed('left')) this.changeScreensaver(-1);
-      if (this.settingsRow === 0 && this.repeatPressed('right')) this.changeScreensaver(1);
+      if (row === 'screensaver' && this.repeatPressed('left')) this.changeScreensaver(-1);
+      if (row === 'screensaver' && this.repeatPressed('right')) this.changeScreensaver(1);
       if (this.input.justPressed('action')) this.actions.screensaver.start();
       return;
     }
@@ -1383,4 +1439,14 @@ function updateSummary(u: import('@playzin/shared').UpdateState | null): string 
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
+}
+
+/** Linha Bluetooth de Configurações: os aparelhos que não são controles. */
+function bluetoothSummary(bt: ConsoleState['bluetooth']): string {
+  if (!bt) return '…';
+  if (!bt.available) return 'Sem Bluetooth';
+  const others = bt.devices.filter((d) => d.paired && d.kind !== 'gamepad');
+  const on = others.filter((d) => d.connected).length;
+  if (others.length === 0) return 'Nenhum aparelho';
+  return on > 0 ? `${on} conectado${on > 1 ? 's' : ''}` : `${others.length} pareado${others.length > 1 ? 's' : ''}`;
 }

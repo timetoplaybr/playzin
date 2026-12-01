@@ -41,6 +41,7 @@ export abstract class BluetoothBackend extends EventEmitter<BackendEvents> {
 export class BluetoothError extends Error {}
 
 const GAMEPAD_NAME = /controller|gamepad|xbox|dualsense|dualshock|wireless controller|8bitdo|joy-?con|pro controller|stadia|joystick/i;
+const AUDIO_NAME = /head(phone|set)|ear(bud|phone)|\bbuds\b|airpods|\bfones?\b|speaker|soundbar|\bcaixa\b|\bjbl\b|bose|beats/i;
 
 /**
  * Descobre o tipo do aparelho pelo que ele mesmo anuncia: ícone (BlueZ), classe
@@ -50,11 +51,15 @@ export function guessKind(info: { icon?: string; cls?: number; appearance?: numb
   if (info.icon === 'input-gaming') return 'gamepad';
   if (info.icon === 'input-keyboard') return 'keyboard';
   if (info.icon === 'input-mouse' || info.icon === 'input-tablet') return 'mouse';
+  if (info.icon?.startsWith('audio-')) return 'audio'; // audio-headset, audio-headphones, audio-card
 
   if (info.appearance !== undefined) {
     if (info.appearance === 0x03c3 || info.appearance === 0x03c4) return 'gamepad';
     if (info.appearance === 0x03c1) return 'keyboard';
     if (info.appearance === 0x03c2 || info.appearance === 0x03c5) return 'mouse';
+    // categorias (os 10 bits de cima): 0x021 = caixa de som / receptor, 0x025 = fone de ouvido
+    const category = info.appearance >> 6;
+    if (category === 0x021 || category === 0x025) return 'audio';
   }
 
   if (info.cls !== undefined) {
@@ -67,8 +72,10 @@ export function guessKind(info: { icon?: string; cls?: number; appearance?: numb
       if (upper === 1 || upper === 3) return 'keyboard';
       if (upper === 2) return 'mouse';
     }
+    if (major === 0x04) return 'audio'; // áudio/vídeo: fones, headsets, caixas de som
   }
 
   if (info.name && GAMEPAD_NAME.test(info.name)) return 'gamepad';
+  if (info.name && AUDIO_NAME.test(info.name)) return 'audio';
   return 'other';
 }

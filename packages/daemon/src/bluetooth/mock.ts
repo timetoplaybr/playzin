@@ -15,8 +15,9 @@ const CATALOG: { delay: number; device: Catalog }[] = [
   // Começa com pouca bateria e vai descarregando: serve para ver o aviso de bateria fraca.
   { delay: 1700, device: { address: 'A0:5A:5C:44:55:66', name: 'DualSense Wireless Controller', kind: 'gamepad', failures: 0, level: 16 } },
   { delay: 2500, device: { address: 'E4:17:D8:77:88:99', name: '8BitDo Pro 2', kind: 'gamepad', failures: 1, level: null } },
-  { delay: 3000, device: { address: '00:42:79:AA:BB:CC', name: 'JBL Flip 5', kind: 'other', failures: 0, level: 60 } },
+  { delay: 3000, device: { address: '00:42:79:AA:BB:CC', name: 'JBL Flip 5', kind: 'audio', failures: 0, level: 60 } },
   { delay: 3600, device: { address: 'F2:9E:31:DD:EE:FF', name: 'Teclado Logitech K380', kind: 'keyboard', failures: 0, level: 55 } },
+  { delay: 4200, device: { address: 'D4:3A:2C:12:34:56', name: 'Mouse Logitech M337', kind: 'mouse', failures: 0, level: 90 } },
 ];
 /** De quanto em quanto tempo a bateria simulada cai 1%. */
 const DRAIN_MS = 20_000;

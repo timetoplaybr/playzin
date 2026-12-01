@@ -2,6 +2,7 @@ import { GamepadButton, getConnectedGamepads, getPlayerGamepads, setPlayerOrder,
 import type { BluetoothDevice, BluetoothState } from '@playzin/shared';
 import type { ConsoleStore } from '../store';
 import { batteryLabel, cleanPadName, deviceForPad } from './battery';
+import { escapeHtml, forgetDevice, isGamepad, kindIcon, kindLabel, requestPair, setScan } from './bluetooth-common';
 import { icons } from './icons';
 import { isRemapped } from './remap';
 import { PhonePanel } from './phone-panel';
@@ -43,7 +44,8 @@ interface Deps {
 
 /**
  * Painel "Controles": o que está conectado agora e, no console com Bluetooth,
- * os controles pareados + "Adicionar controle" (busca e pareamento).
+ * os controles pareados + "Adicionar controle" (busca e pareamento). Só controles de jogo:
+ * fones, teclados e mouses ficam no painel Bluetooth, em Configurações (ui/bluetooth-panel.ts).
  *
  *   main  → jogadores agora, "Mudar a ordem dos jogadores", pareados (X duas vezes = esquecer)
  *           e o botão Adicionar controle
@@ -83,17 +85,13 @@ export class ControllersPanel {
     this.order = null;
   }
 
-  /** Um controle acabou de ser pareado (pela tela ou pelo pareamento automático). */
-  onPaired(device: BluetoothDevice, auto: boolean): void {
-    this.deps.sounds.insert();
-    this.deps.toast(auto ? `Controle conectado automaticamente: ${device.name}` : `Controle conectado: ${device.name}`);
-    if (this.view === 'scan') {
-      this.view = 'main';
-      void this.setScan(false);
-      // O aviso de "pareado" pode chegar antes da lista atualizada: a seleção vai para ele no render.
-      this.focusAddress = device.address;
-    }
-    this.deps.rerender();
+  /** Um controle acabou de ser pareado (pela tela ou pelo pareamento automático). O aviso fica com a tela inicial. */
+  onPaired(device: BluetoothDevice): void {
+    if (this.view !== 'scan') return;
+    this.view = 'main';
+    void this.setScan(false);
+    // O aviso de "pareado" pode chegar antes da lista atualizada: a seleção vai para ele no render.
+    this.focusAddress = device.address;
   }
 
   // ---------------------------------------------------------------- dados
@@ -106,11 +104,11 @@ export class ControllersPanel {
     const items: MainItem[] = [{ type: 'order' }, { type: 'remap' }, { type: 'phone' }];
     const bt = this.bt();
     if (!bt?.available) return items;
-    return [...items, { type: 'add' }, ...bt.devices.filter((d) => d.paired).map((device) => ({ type: 'device' as const, device }))];
+    return [...items, { type: 'add' }, ...bt.devices.filter((d) => d.paired && isGamepad(d)).map((device) => ({ type: 'device' as const, device }))];
   }
 
   private found(): BluetoothDevice[] {
-    return this.bt()?.devices.filter((d) => !d.paired) ?? [];
+    return this.bt()?.devices.filter((d) => !d.paired && isGamepad(d)) ?? [];
   }
 
   private count(): number {
@@ -262,9 +260,7 @@ export class ControllersPanel {
     if (device.pairing) return;
     this.deps.sounds.select();
     try {
-      const res = await fetch(`/api/bluetooth/devices/${encodeURIComponent(device.address)}/pair`, { method: 'POST' });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `erro ${res.status}`);
-      // O resultado chega pelo WebSocket (bluetooth-paired / bluetooth-error).
+      await requestPair(device.address); // o resultado chega pelo WebSocket (bluetooth-paired / bluetooth-error)
     } catch (err) {
       this.deps.sounds.error();
       this.deps.toast((err as Error).message, 'error');
@@ -285,8 +281,7 @@ export class ControllersPanel {
     }
     this.confirmForget = null;
     try {
-      const res = await fetch(`/api/bluetooth/devices/${encodeURIComponent(device.address)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `erro ${res.status}`);
+      await forgetDevice(device.address);
       this.deps.sounds.back();
       this.deps.toast(`“${device.name}” esquecido`);
       this.index = Math.max(0, this.index - 1);
@@ -299,12 +294,7 @@ export class ControllersPanel {
 
   private async setScan(on: boolean): Promise<void> {
     try {
-      const res = await fetch('/api/bluetooth/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ on }),
-      });
-      if (!res.ok && on) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `erro ${res.status}`);
+      await setScan(on);
     } catch (err) {
       if (on) {
         this.deps.sounds.error();
@@ -442,7 +432,9 @@ export class ControllersPanel {
       bluetooth = `<p class="muted">Este computador não tem o Bluetooth do console. No Raspberry Pi, é aqui que você pareia os
         controles. Para testar esta tela no PC, ligue o console com <code>npm run start:simulado</code>.</p>`;
     } else {
-      bluetooth = `<ul class="save-list">${items.slice(3).map((item, i) => itemHtml(item, i + 3)).join('')}</ul>`;
+      bluetooth =
+        `<ul class="save-list">${items.slice(3).map((item, i) => itemHtml(item, i + 3)).join('')}</ul>` +
+        `<p class="muted">Fones, teclados e mouses ficam em <b>Configurações → Bluetooth</b>.</p>`;
     }
 
     return `
@@ -505,21 +497,9 @@ export class ControllersPanel {
   }
 }
 
-function kindIcon(d: BluetoothDevice): string {
-  return `<span class="kind-icon">${d.kind === 'keyboard' ? icons.keyboard : d.kind === 'mouse' ? icons.mouse : icons.gamepad}</span>`;
-}
-
-function kindLabel(d: BluetoothDevice): string {
-  return { gamepad: 'Controle', keyboard: 'Teclado', mouse: 'Mouse', other: 'Aparelho' }[d.kind];
-}
-
 /** Vibração curta: "este controle é o Jogador N". */
 function rumble(pad: Gamepad): void {
   const actuator = (pad as Gamepad & { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } })
     .vibrationActuator;
   actuator?.playEffect?.('dual-rumble', { duration: 200, strongMagnitude: 0.6, weakMagnitude: 0.6 }).catch(() => undefined);
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

@@ -165,5 +165,5 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
 }
 
 function kindOrder(d: BluetoothDevice): number {
-  return { gamepad: 0, keyboard: 1, mouse: 2, other: 3 }[d.kind];
+  return { gamepad: 0, keyboard: 1, mouse: 2, audio: 3, other: 4 }[d.kind];
 }

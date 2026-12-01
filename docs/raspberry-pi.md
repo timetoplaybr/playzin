@@ -158,7 +158,10 @@ São os itens que o README ainda marca como não testados no hardware:
 1. **Kiosk:** a tela abre sozinha, aparece som pelo HDMI e o desempenho do Chromium é aceitável.
 2. **UDisks2:** plugar e puxar o pendrive com o jogo aberto, e verificar se o progresso foi salvo.
 3. **Wi‑Fi** pela tela do console (NetworkManager).
-4. **Bluetooth:** parear um controle pela tela Controles.
+4. **Bluetooth:** parear um controle pela tela Controles, e um teclado ou mouse por
+   Configurações → Bluetooth. Se um aparelho cair na seção errada (um controle em "Outros", um fone
+   sem o ícone de fone), mande o que o sistema diz dele: `bluetoothctl info <endereço>` (as linhas
+   `Icon`, `Class` e `Appearance` são as que o console usa).
 5. **Desligar e reiniciar** pelo ícone Desligar da tela inicial: a TV fica sem sinal (desligar)
    ou o console volta sozinho para o menu (reiniciar). Se aparecer um aviso de permissão,
    confira se existe `/etc/polkit-1/rules.d/50-playzin-power.rules`.
