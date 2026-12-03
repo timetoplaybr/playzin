@@ -1,0 +1,128 @@
+<!doctype html>
+<!--
+  Página de espera do console (aberta pelo kiosk.sh assim que a TV liga).
+
+  O Chromium leva uns segundos para abrir no Raspberry Pi, e o daemon também: em vez de um esperar
+  o outro, os dois sobem juntos. Esta página é local (não depende do daemon), mostra exatamente o
+  primeiro quadro da abertura do Playzin (a fenda parada no fundo escuro) e troca para o menu assim
+  que o daemon responde. A abertura então começa do mesmo quadro, sem emenda visível.
+  As medidas copiam as da abertura (packages/launcher/src/style.css, ".boot").
+-->
+<html lang="pt-BR" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="google" content="notranslate" />
+    <title>Playzin</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #2b2d31;
+        cursor: none;
+        font-family: 'Nunito', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+      }
+      .stage {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 1280px;
+        height: 720px;
+        transform-origin: center center;
+        transform: translate(-50%, -50%);
+      }
+      .boot {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(ellipse at 50% 42%, #2f3238 0%, #222327 70%);
+      }
+      .boot-mark {
+        position: relative;
+        width: 160px;
+        height: 150px;
+        margin-bottom: 26px;
+      }
+      .boot-slot {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 12px;
+        height: 14px;
+        border-radius: 999px;
+        background: #15161a;
+        box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.08);
+      }
+      /* Ocupam o mesmo espaço que o nome e a frase da abertura (ainda invisíveis nela). */
+      .boot-word {
+        font-size: 104px;
+        font-weight: 800;
+        letter-spacing: -2px;
+        line-height: 1;
+        visibility: hidden;
+      }
+      .boot-tagline {
+        margin-top: 18px;
+        font-size: 22px;
+        letter-spacing: 3px;
+        text-transform: uppercase;
+        visibility: hidden;
+      }
+      .boot-wait {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 64px;
+        text-align: center;
+        color: #a3a6ad;
+        font-size: 20px;
+        opacity: 0;
+        transition: opacity 0.6s;
+      }
+      .boot-wait.show {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="boot">
+        <div class="boot-mark"><div class="boot-slot"></div></div>
+        <div class="boot-word">Playzin</div>
+        <div class="boot-tagline">seu console de cartuchos</div>
+        <p class="boot-wait">Ligando o Playzin…</p>
+      </div>
+    </div>
+    <script>
+      // Mesmo palco de 1280x720 da tela do console, escalado para a TV.
+      var stage = document.querySelector('.stage');
+      function fit() {
+        var scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+        stage.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+      }
+      window.addEventListener('resize', fit);
+      fit();
+
+      // O endereço do menu vem do kiosk.sh (?to=...).
+      var target = new URLSearchParams(location.search).get('to') || 'http://127.0.0.1:7777/';
+      var started = Date.now();
+      function tryOpen() {
+        // "no-cors": a página é local (file://) e só precisa saber se o daemon respondeu.
+        fetch(target + 'api/health', { mode: 'no-cors', cache: 'no-store' })
+          .then(function () {
+            location.replace(target);
+          })
+          .catch(function () {
+            // Demorando mais que o normal: avisa que está ligando (ninguém fica olhando uma tela parada).
+            if (Date.now() - started > 15000) document.querySelector('.boot-wait').classList.add('show');
+            setTimeout(tryOpen, 250);
+          });
+      }
+      tryOpen();
+    </script>
+  </body>
+</html>

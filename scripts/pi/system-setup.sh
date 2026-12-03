@@ -169,6 +169,28 @@ chmod 644 /etc/playzin/release-public.pem.new
 mv -f /etc/playzin/release-public.pem.new /etc/playzin/release-public.pem
 install -m 755 "$FILES/system-agent.mjs" /usr/local/lib/playzin/system-agent.mjs
 
+step "Boot mais rápido: tirar do caminho o que um console não usa"
+# Medido no Pi: estes serviços atrasavam a TV ou disputavam a CPU logo no boot.
+# - cloud-init: só serve no primeiro boot depois do Raspberry Pi Imager (usuário, Wi-Fi, SSH); depois
+#   fica no caminho crítico do boot (~2,5 s). O arquivo abaixo o desliga sem desinstalar.
+if [[ -d /etc/cloud ]]; then
+  touch /etc/cloud/cloud-init.disabled
+fi
+# - esperar a rede ficar "online": ninguém no console precisa disso no boot (a atualização procura
+#   depois de 90 s); eram 6 s de trabalho disputando a CPU com a TV.
+systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
+# - apt (lista de pacotes), man-db e e2scrub rodavam no boot para compensar o horário perdido com o
+#   console desligado (o apt levou 8 s no boot medido, e ainda pode prender o instalador de pacotes
+#   na hora em que o serviço de manutenção precisa dele). Continuam rodando, só que no horário deles.
+for timer in apt-daily apt-daily-upgrade man-db e2scrub_all; do
+  if systemctl cat "$timer.timer" >/dev/null 2>&1; then
+    install -d -m 755 "/etc/systemd/system/$timer.timer.d"
+    printf '# Playzin: não roda no boot para compensar o horário perdido (atrasava a TV).\n[Timer]\nPersistent=false\n' \
+      > "/etc/systemd/system/$timer.timer.d/playzin.conf"
+  fi
+done
+systemctl disable e2scrub_reap.service 2>/dev/null || true
+
 step "Serviços systemd"
 install -d -m 755 "$APP_DIR"
 install -m 755 "$FILES/update-guard.sh" "$APP_DIR/update-guard.sh"

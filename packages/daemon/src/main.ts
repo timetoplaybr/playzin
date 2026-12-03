@@ -43,9 +43,20 @@ async function main(): Promise<void> {
   const achievements = new AchievementStore(config.savesDir);
   const screenshots = new ScreenshotStore(config.screenshotsDir);
 
+  // O que existe neste sistema: tudo de uma vez (no boot, cada pergunta ao D-Bus pode demorar).
+  // INVOCATION_ID: o systemd define para os serviços. Rodando à mão (npm start), é o PC de alguém.
+  const underSystemd = Boolean(process.env.INVOCATION_ID);
+  const [hasBluez, hasNetworkManager, hasLogind, hasUdisks] = await Promise.all([
+    config.bluetooth === 'auto' ? BluezBackend.isAvailable() : false,
+    config.wifi === 'auto' ? NetworkManagerBackend.isAvailable() : false,
+    config.power === 'auto' && underSystemd ? LogindBackend.isAvailable() : false,
+    config.sourceMode === 'auto' ? UdisksSource.isAvailable() : false,
+  ]);
+  const probedAt = process.uptime();
+
   let backend: BluetoothBackend | null = null;
   if (config.bluetooth === 'mock') backend = new MockBackend();
-  else if (config.bluetooth === 'bluez' || (config.bluetooth === 'auto' && (await BluezBackend.isAvailable()))) {
+  else if (config.bluetooth === 'bluez' || (config.bluetooth === 'auto' && hasBluez)) {
     backend = new BluezBackend();
   }
   const bluetooth = new BluetoothController(backend, {
@@ -55,7 +66,7 @@ async function main(): Promise<void> {
 
   let wifiBackend: WifiBackend | null = null;
   if (config.wifi === 'mock') wifiBackend = new MockWifiBackend();
-  else if (config.wifi === 'networkmanager' || (config.wifi === 'auto' && (await NetworkManagerBackend.isAvailable()))) {
+  else if (config.wifi === 'networkmanager' || (config.wifi === 'auto' && hasNetworkManager)) {
     wifiBackend = new NetworkManagerBackend();
   }
   const wifi = new WifiController(wifiBackend, {
@@ -64,12 +75,10 @@ async function main(): Promise<void> {
   });
 
   let powerBackend: PowerBackend | null = null;
-  // INVOCATION_ID: o systemd define para os serviços. Rodando à mão (npm start), é o PC de alguém.
-  const underSystemd = Boolean(process.env.INVOCATION_ID);
   if (config.power === 'mock') powerBackend = new MockPowerBackend();
   else if (config.power === 'logind') powerBackend = new LogindBackend();
   else if (config.power === 'auto') {
-    powerBackend = underSystemd && (await LogindBackend.isAvailable()) ? new LogindBackend() : new MockPowerBackend();
+    powerBackend = underSystemd && hasLogind ? new LogindBackend() : new MockPowerBackend();
   }
   const power = new PowerController(powerBackend, {
     info: (m) => app.log.info(m),
@@ -128,8 +137,7 @@ async function main(): Promise<void> {
   const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio);
 
   const sources: CartridgeSource[] = [];
-  const wantUdisks =
-    config.sourceMode === 'udisks' || (config.sourceMode === 'auto' && (await UdisksSource.isAvailable()));
+  const wantUdisks = config.sourceMode === 'udisks' || (config.sourceMode === 'auto' && hasUdisks);
   if (wantUdisks) sources.push(new UdisksSource());
   if (config.sourceMode !== 'udisks') {
     // Garante que a pasta de desenvolvimento exista para os scripts cart:insert/eject.
@@ -142,32 +150,31 @@ async function main(): Promise<void> {
   for (const source of sources) {
     manager.attach(source);
     backup.attach(source);
-    await source.start();
   }
 
-  try {
-    // No Pi, liga o pareamento automático se não houver controle conhecido. No simulado, só se pedido.
-    await bluetooth.start({ autoPair: config.autoPair ?? backend?.name === 'bluez' });
-  } catch (err) {
-    app.log.warn(`Bluetooth indisponível: ${(err as Error).message}`);
-  }
-
-  try {
-    await audio.start();
-  } catch (err) {
-    app.log.warn(`Som indisponível: ${(err as Error).message}`);
-  }
-
-  try {
-    await wifi.start();
-  } catch (err) {
-    app.log.warn(`Wi-Fi indisponível: ${(err as Error).message}`);
-  }
-
-  await app.listen({ host: config.host, port: config.port });
-  await phone.start();
+  // A porta abre o quanto antes: a TV carrega o menu enquanto pendrives, Bluetooth, som e Wi-Fi
+  // sobem (cada um avisa a TV pelo WebSocket quando fica pronto). O atualizador vem ANTES da
+  // porta: logo depois de uma atualização, é a TV conectando que confirma a versão nova.
   await updater.start();
+  await app.listen({ host: config.host, port: config.port });
+  const listeningAt = process.uptime();
+
+  const warnOnly = (what: string) => (err: unknown) => app.log.warn(`${what} indisponível: ${(err as Error).message}`);
+  await Promise.all([
+    // Um pendrive que falha ao iniciar derruba o daemon, como antes (o systemd sobe de novo).
+    (async () => {
+      for (const source of sources) await source.start();
+    })(),
+    // No Pi, liga o pareamento automático se não houver controle conhecido. No simulado, só se pedido.
+    bluetooth.start({ autoPair: config.autoPair ?? backend?.name === 'bluez' }).catch(warnOnly('Bluetooth')),
+    audio.start().catch(warnOnly('Som')),
+    wifi.start().catch(warnOnly('Wi-Fi')),
+    phone.start(),
+  ]);
   app.log.info(`Playzin ${version} pronto em http://${config.host}:${config.port}`);
+  app.log.info(
+    `[boot] desde o início do daemon: sistema verificado em ${probedAt.toFixed(1)} s, porta aberta em ${listeningAt.toFixed(1)} s, tudo pronto em ${process.uptime().toFixed(1)} s`,
+  );
   app.log.info(`fontes de cartucho: ${sources.map((s) => s.name).join(', ')}`);
   app.log.info(`saves em: ${config.savesDir}`);
   app.log.info(`capturas em: ${config.screenshotsDir}`);

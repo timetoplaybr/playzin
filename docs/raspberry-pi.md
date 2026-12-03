@@ -109,6 +109,8 @@ pretas**; as azuis (USB 3) interferem no Wi‑Fi e no Bluetooth de 2,4 GHz.
 ```bash
 journalctl -u playzin-daemon -f    # cartuchos, Bluetooth, Wi-Fi, som
 journalctl -u playzin-kiosk -f     # Chromium / tela
+journalctl -u playzin-daemon -b | grep -E "\[boot\]|\[abertura\]"   # quanto o daemon e a abertura levaram
+systemd-analyze critical-chain playzin-kiosk.service   # o que a tela esperou no boot
 sudo systemctl restart playzin-kiosk
 ```
 

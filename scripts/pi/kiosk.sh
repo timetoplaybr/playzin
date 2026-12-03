@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
-# Roda dentro do cage: espera o daemon subir e abre o Chromium em modo kiosk.
+# Roda dentro do cage: abre o Chromium em modo kiosk.
+#
+# O Chromium abre na hora, com uma página local (boot.html, o primeiro quadro da abertura) que entra
+# no menu assim que o daemon responde: no boot, o Chromium e o daemon sobem ao mesmo tempo, em vez
+# de um esperar o outro (eram uns 10 s a mais até a TV mostrar o Playzin).
 set -euo pipefail
 
 URL="http://127.0.0.1:${PLAYZIN_PORT:-7777}/"
+BOOT_PAGE="$(dirname "$(readlink -f "$0")")/boot.html"
 
-for _ in $(seq 1 60); do
-  if curl -fsS "${URL}api/health" >/dev/null 2>&1; then break; fi
-  sleep 0.5
-done
+if [[ -f "$BOOT_PAGE" ]]; then
+  START_URL="file://$BOOT_PAGE?to=$URL"
+else
+  # Sem a página de espera: espera o daemon, como antes.
+  for _ in $(seq 1 60); do
+    if curl -fsS "${URL}api/health" >/dev/null 2>&1; then break; fi
+    sleep 0.5
+  done
+  START_URL="$URL"
+fi
 
 CHROMIUM="$(command -v chromium || command -v chromium-browser)"
 
@@ -33,4 +44,4 @@ exec "$CHROMIUM" \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
   --user-data-dir="$HOME/.config/playzin-chromium" \
-  "$URL"
+  "$START_URL"

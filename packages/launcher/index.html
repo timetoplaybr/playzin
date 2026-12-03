@@ -7,6 +7,13 @@
     <meta name="google" content="notranslate" />
     <title>Playzin</title>
     <link rel="icon" href="data:," />
+    <!-- Fundo escuro antes do CSS carregar: vindo da página de espera do boot, nada pisca branco. -->
+    <style>
+      html,
+      body {
+        background: #2b2d31;
+      }
+    </style>
     <script>
       // Vigia: se a tela não conectar ao console em 20 s (ex.: uma atualização com a tela quebrada,
       // que o console desfaz sozinho), recarrega e pega a versão que estiver funcionando.

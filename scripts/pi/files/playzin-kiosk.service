@@ -1,6 +1,9 @@
 [Unit]
 Description=Playzin kiosk (cage + Chromium em tela cheia na TV)
-After=systemd-user-sessions.service plymouth-quit-wait.service playzin-daemon.service
+# Não espera a rede nem o daemon: a tela abre uma página local (boot.html) que entra no menu
+# quando o daemon responde. (O login da tela, playzin-kiosk.pam, não usa pam_nologin, então não
+# precisa esperar o systemd-user-sessions, que só termina depois da rede.)
+After=systemd-logind.service plymouth-quit-wait.service
 Wants=playzin-daemon.service
 Conflicts=getty@tty1.service
 After=getty@tty1.service
