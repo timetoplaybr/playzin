@@ -47,10 +47,12 @@ rm -f "$STATE/restart-kiosk"
 # ---------------------------------------------------------------------------
 step "Pacotes do sistema (cage, Chromium, UDisks2, Bluetooth, PipeWire)"
 # Som: PipeWire toca na TV (HDMI), na saída P2 e nos fones Bluetooth (libspa-0.2-bluetooth);
-# pipewire-pulse é por onde o Chromium toca; wpctl (do wireplumber) muda volume e saída.
+# pipewire-pulse é por onde o Chromium toca; wpctl (do wireplumber) muda volume e saída;
+# rtkit dá prioridade de tempo real ao som (sem ela, o som trava quando a tela pesa).
+# Pacote novo nesta lista: os consoles instalam sozinhos na próxima atualização pelo Wi-Fi.
 PACKAGES=(
   cage curl ca-certificates rsync udisks2 bluez network-manager fonts-dejavu-core
-  pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth
+  pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth rtkit
 )
 installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 MISSING=()
@@ -85,7 +87,7 @@ done
 
 step "Permissões: pendrives, Wi-Fi, desligar e manutenção do sistema (polkit)"
 install -d -m 755 /etc/polkit-1/rules.d
-for rule in 50-playzin-udisks 50-playzin-network 50-playzin-power 50-playzin-system; do
+for rule in 50-playzin-udisks 50-playzin-network 50-playzin-power 50-playzin-system 50-playzin-audio; do
   install -m 644 "$FILES/$rule.rules" "/etc/polkit-1/rules.d/$rule.rules"
 done
 
@@ -105,8 +107,21 @@ systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.serv
 # "linger": os serviços do usuário (o PipeWire) sobem no boot, sem ninguém fazer login. O daemon e
 # o Chromium rodam como esse usuário e falam com o mesmo PipeWire.
 loginctl enable-linger "$APP_USER"
+# Só o usuário do console sobe o PipeWire: o de outro usuário (o admin do SSH, que no Raspberry
+# Pi OS também fica com os serviços ligados desde o boot) disputa o Bluetooth com ele.
+SOUND_UNITS=(pipewire.socket pipewire.service pipewire-pulse.socket pipewire-pulse.service wireplumber.service filter-chain.service)
+for unit in "${SOUND_UNITS[@]}"; do
+  install -d -m 755 "/etc/systemd/user/$unit.d"
+  install -m 644 "$FILES/pipewire-only-playzin.conf" "/etc/systemd/user/$unit.d/playzin.conf"
+done
+for other in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+  [[ "$other" == "$APP_USER" ]] && continue
+  systemctl --user --machine="$other@" daemon-reload 2>/dev/null || true
+  systemctl --user --machine="$other@" stop "${SOUND_UNITS[@]}" 2>/dev/null || true
+done
 APP_UID="$(id -u "$APP_USER")"
 for _ in $(seq 1 20); do [ -d "/run/user/$APP_UID" ] && break; sleep 0.5; done
+sudo -u "$APP_USER" XDG_RUNTIME_DIR="/run/user/$APP_UID" systemctl --user daemon-reload 2>/dev/null || true
 sudo -u "$APP_USER" XDG_RUNTIME_DIR="/run/user/$APP_UID" systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null \
   || echo "O som sobe no próximo boot."
 

@@ -284,13 +284,35 @@ svg {
   pointer-events: none;
 }
 
+/* O pulso é só de transparência: a placa de vídeo anima sozinha, sem redesenhar a tela. Trocar a
+   cor da borda (como era) obrigava o Chromium a recalcular e redesenhar a cada quadro, o tempo todo
+   em que o menu ficava parado: no Raspberry Pi, isso comia CPU do som e da abertura. */
 @keyframes focus-pulse {
   0%,
   100% {
-    border-color: var(--accent);
+    opacity: 1;
   }
   50% {
-    border-color: var(--accent-2);
+    opacity: 0.5;
+  }
+}
+
+.tile.focused::after,
+.sys-btn.focused .sys-icon::after,
+.profile.focused::after,
+.vk-key.focused::after,
+.pf-card.focused .pf-avatar::after {
+  will-change: opacity;
+}
+
+/* Ordem dos jogadores: o pulso é no próprio item (transparência apagaria o texto junto). */
+@keyframes focus-pulse-color {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 3px var(--accent);
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px var(--accent-2);
   }
 }
 
@@ -2188,7 +2210,7 @@ svg {
 
 .order-slot.next {
   box-shadow: inset 0 0 0 3px var(--accent);
-  animation: focus-pulse 1.2s ease-in-out infinite;
+  animation: focus-pulse-color 1.2s ease-in-out infinite;
 }
 
 .order-slot.next .pad-name {

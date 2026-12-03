@@ -1,0 +1,12 @@
+// Permite que o usuário "playzin" peça prioridade de tempo real ao RTKit para o som (PipeWire).
+// O PipeWire do console roda como serviço do usuário, fora da sessão "ativa" da TV, e o RTKit só
+// libera por padrão para a sessão ativa. Sem prioridade, o som (o Bluetooth principalmente) trava
+// quando a tela pesa. Nada além disso.
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "playzin") return polkit.Result.NOT_HANDLED;
+  if (action.id === "org.freedesktop.RealtimeKit1.acquire-real-time" ||
+      action.id === "org.freedesktop.RealtimeKit1.acquire-high-priority") {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NOT_HANDLED;
+});

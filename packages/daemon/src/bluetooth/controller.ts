@@ -17,7 +17,9 @@ export interface ControllerEvents {
  * - a busca manual desliga sozinha depois de 1 minuto;
  * - um pareamento por vez;
  * - pareamento automático: se o console liga sem nenhum controle conhecido, ele procura
- *   por até 5 minutos e pareia o primeiro controle que aparecer em modo de pareamento.
+ *   por até 5 minutos e pareia o primeiro controle que aparecer em modo de pareamento;
+ * - com um fone ou caixa de som tocando, o pareamento automático não procura: procurar aparelhos
+ *   ocupa o rádio e o som Bluetooth trava. (A busca pedida na tela continua valendo.)
  */
 export class BluetoothController extends EventEmitter<ControllerEvents> {
   private manualScan = false;
@@ -35,6 +37,11 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
     super();
     backend?.on('changed', () => {
       this.scheduleState();
+      if (this.autoPair && this.audioConnected()) {
+        log.info('[bluetooth] fone conectado: pareamento automático encerrado (a busca travaria o som)');
+        void this.setAutoPair(false);
+        return;
+      }
       if (this.autoPair) void this.tryAutoPair();
     });
     backend?.on('error', (err) => log.warn(`[bluetooth] ${err.message}`));
@@ -48,7 +55,9 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
     if (!this.backend) return;
     await this.backend.start();
     const hasGamepad = this.backend.devices().some((d) => d.paired && d.kind === 'gamepad');
-    if (options.autoPair && !hasGamepad) {
+    if (options.autoPair && !hasGamepad && this.audioConnected()) {
+      this.log.info('[bluetooth] nenhum controle pareado, mas há um fone conectado: sem pareamento automático');
+    } else if (options.autoPair && !hasGamepad) {
       this.log.info('[bluetooth] nenhum controle pareado: pareamento automático ligado por 5 minutos');
       await this.setAutoPair(true);
     }
@@ -152,6 +161,11 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
     this.autoTried.set(candidate.address, now);
     this.log.info(`[bluetooth] pareamento automático: tentando ${candidate.name}`);
     this.pair(candidate.address, true);
+  }
+
+  /** Um fone ou caixa de som Bluetooth está conectado (procurar aparelhos agora travaria o som). */
+  private audioConnected(): boolean {
+    return this.backend?.devices().some((d) => d.kind === 'audio' && d.connected) ?? false;
   }
 
   /** Junta várias mudanças seguidas num aviso só para a TV. */

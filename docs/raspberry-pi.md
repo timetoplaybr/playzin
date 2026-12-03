@@ -178,7 +178,9 @@ São os itens que o README ainda marca como não testados no hardware:
    sudo -u playzin XDG_RUNTIME_DIR=/run/user/$(id -u playzin) wpctl status
    journalctl -u playzin-daemon | grep som
    ```
-   O fone deve aparecer em "Sinks". Se aparecer "Pareado, mas o som pelo Bluetooth não está
+   O fone deve aparecer em "Sinks". Se o log do WirePlumber falar em "Multiple sound server instances",
+   há outro PipeWire rodando (`ps -eo user,cmd | grep wireplumber` deve mostrar só o usuário `playzin`):
+   o setup impede isso; rode a parte de sistema de novo e reinicie. Se aparecer "Pareado, mas o som pelo Bluetooth não está
    funcionando", o PipeWire não está rodando: veja `journalctl -u playzin-system` (a atualização
    instala ele) e, se preciso, rode o `setup.sh` de novo e reinicie.
 6. **Desligar e reiniciar** pelo ícone Desligar da tela inicial: a TV fica sem sinal (desligar)
