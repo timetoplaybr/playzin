@@ -18,16 +18,32 @@ export class WifiController extends EventEmitter<WifiControllerEvents> {
   private stateTimer: NodeJS.Timeout | undefined;
 
   constructor(
-    private readonly backend: WifiBackend | null,
+    private backend: WifiBackend | null,
     private readonly log: { info: (m: string) => void; warn: (m: string) => void },
   ) {
     super();
-    backend?.on('changed', () => this.scheduleState());
-    backend?.on('error', (err) => log.warn(`[wifi] ${err.message}`));
+    if (backend) this.listen(backend);
+  }
+
+  private listen(backend: WifiBackend): void {
+    backend.on('changed', () => this.scheduleState());
+    backend.on('error', (err) => this.log.warn(`[wifi] ${err.message}`));
   }
 
   async start(): Promise<void> {
     await this.backend?.start();
+  }
+
+  /**
+   * O Wi-Fi do sistema apareceu depois de o daemon subir (no boot, o NetworkManager pode levar
+   * mais que o daemon). A tela de Wi-Fi passa a funcionar sem reiniciar nada.
+   */
+  async attach(backend: WifiBackend): Promise<void> {
+    if (this.backend) return;
+    this.backend = backend;
+    this.listen(backend);
+    await backend.start();
+    this.scheduleState();
   }
 
   async stop(): Promise<void> {

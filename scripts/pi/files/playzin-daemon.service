@@ -1,6 +1,9 @@
 [Unit]
 Description=Playzin daemon (cartuchos, servidor local e WebSocket)
-After=network.target udisks2.service
+# Não espera a rede: o NetworkManager leva ~8 s no boot e o daemon não precisa dele para subir
+# (o Wi-Fi e o Bluetooth entram quando aparecerem; main.ts tenta de novo). Com a tela abrindo uma
+# página de espera, era o daemon que segurava a TV.
+After=udisks2.service
 Wants=udisks2.service
 # Nunca desiste de subir (a volta automática de uma atualização quebrada depende disso).
 StartLimitIntervalSec=0

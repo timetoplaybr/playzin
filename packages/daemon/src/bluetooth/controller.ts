@@ -31,11 +31,28 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
   private stateTimer: NodeJS.Timeout | undefined;
 
   constructor(
-    private readonly backend: BluetoothBackend | null,
+    private backend: BluetoothBackend | null,
     private readonly log: { info: (m: string) => void; warn: (m: string) => void },
   ) {
     super();
-    backend?.on('changed', () => {
+    if (backend) this.listen(backend);
+  }
+
+  /**
+   * O Bluetooth do sistema apareceu depois de o daemon subir (no boot, o adaptador pode demorar).
+   * Os controles passam a funcionar sem reiniciar nada.
+   */
+  async attach(backend: BluetoothBackend, options: { autoPair: boolean }): Promise<void> {
+    if (this.backend) return;
+    this.backend = backend;
+    this.listen(backend);
+    await this.start(options);
+    this.scheduleState();
+  }
+
+  private listen(backend: BluetoothBackend): void {
+    const log = this.log;
+    backend.on('changed', () => {
       this.scheduleState();
       if (this.autoPair && this.audioConnected()) {
         log.info('[bluetooth] fone conectado: pareamento automático encerrado (a busca travaria o som)');
@@ -44,7 +61,7 @@ export class BluetoothController extends EventEmitter<ControllerEvents> {
       }
       if (this.autoPair) void this.tryAutoPair();
     });
-    backend?.on('error', (err) => log.warn(`[bluetooth] ${err.message}`));
+    backend.on('error', (err) => log.warn(`[bluetooth] ${err.message}`));
   }
 
   get available(): boolean {

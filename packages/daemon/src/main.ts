@@ -171,6 +171,38 @@ async function main(): Promise<void> {
     wifi.start().catch(warnOnly('Wi-Fi')),
     phone.start(),
   ]);
+  // No boot, o daemon pode subir antes do Bluetooth e do Wi-Fi do sistema (ele não espera a rede):
+  // se ainda não estavam lá, tenta de novo a cada 3 s, por até 2 minutos.
+  const lateRetry = (what: string, check: () => Promise<boolean>, attach: () => Promise<void>) => {
+    let tries = 0;
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return; // a verificação anterior ainda não respondeu
+      busy = true;
+      tries++;
+      void check().then(async (ok) => {
+        busy = false;
+        if (!ok && tries < 40) return;
+        clearInterval(timer);
+        if (!ok) return app.log.warn(`${what}: não apareceu em 2 minutos`);
+        await attach();
+        app.log.info(`${what}: apareceu depois do início (${tries * 3} s)`);
+      });
+    }, 3000);
+    return timer;
+  };
+  const lateTimers: NodeJS.Timeout[] = [];
+  if (!backend && config.bluetooth === 'auto' && underSystemd) {
+    lateTimers.push(
+      lateRetry('bluetooth', BluezBackend.isAvailable, () =>
+        bluetooth.attach(new BluezBackend(), { autoPair: config.autoPair ?? true }).catch(warnOnly('Bluetooth')),
+      ),
+    );
+  }
+  if (!wifiBackend && config.wifi === 'auto' && underSystemd) {
+    lateTimers.push(lateRetry('wi-fi', NetworkManagerBackend.isAvailable, () => wifi.attach(new NetworkManagerBackend()).catch(warnOnly('Wi-Fi'))));
+  }
+
   app.log.info(`Playzin ${version} pronto em http://${config.host}:${config.port}`);
   app.log.info(
     `[boot] desde o início do daemon: sistema verificado em ${probedAt.toFixed(1)} s, porta aberta em ${listeningAt.toFixed(1)} s, tudo pronto em ${process.uptime().toFixed(1)} s`,
@@ -190,6 +222,7 @@ async function main(): Promise<void> {
   }
 
   const shutdown = async () => {
+    for (const timer of lateTimers) clearInterval(timer);
     for (const source of sources) await source.stop();
     await bluetooth.stop();
     await wifi.stop();
