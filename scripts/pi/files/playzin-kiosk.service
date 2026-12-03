@@ -19,6 +19,9 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
+# Seta invisível no cage: o tema "default" desta pasta é transparente (system-setup.sh).
+# O kiosk.sh apaga a variável antes de abrir o Chromium, que fica com a seta normal.
+Environment=XCURSOR_PATH=/usr/share/playzin/hidden-cursor
 # -d: sem decorações de janela; -s: permite trocar de TTY (Ctrl+Alt+F2) para manutenção
 ExecStart=/usr/bin/cage -d -s -- /opt/playzin/current/scripts/pi/kiosk.sh
 Restart=always

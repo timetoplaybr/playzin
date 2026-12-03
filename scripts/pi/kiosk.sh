@@ -11,6 +11,11 @@ done
 
 CHROMIUM="$(command -v chromium || command -v chromium-browser)"
 
+# O cage roda com uma seta invisível (XCURSOR_PATH, no playzin-kiosk.service): sem mouse, a seta
+# dele ficava parada no meio da tela. O Chromium volta às pastas normais do sistema: com um mouse
+# de verdade a seta aparece (e a página esconde quando ele fica parado).
+unset XCURSOR_PATH
+
 # Idioma pt-BR (o Raspberry Pi OS vem em inglês): com a página e o Chromium no mesmo idioma, ele
 # não oferece tradução. A política instalada pelo setup.sh (TranslateEnabled) desliga de vez.
 exec "$CHROMIUM" \

@@ -91,6 +91,27 @@ for rule in 50-playzin-udisks 50-playzin-network 50-playzin-power 50-playzin-sys
   install -m 644 "$FILES/$rule.rules" "/etc/polkit-1/rules.d/$rule.rules"
 done
 
+step "Tela: seta do mouse invisível fora do Chromium"
+# O cage (que põe o Chromium em tela cheia) desenha a seta no meio da tela mesmo sem mouse
+# conectado, e não tem opção para escondê-la. Ele sempre carrega o tema de cursor "default" (não lê
+# XCURSOR_THEME), mas procura temas nas pastas de XCURSOR_PATH: o playzin-kiosk.service aponta
+# essa variável para cá, onde o "default" é uma seta transparente de 1 pixel. O kiosk.sh apaga a
+# variável antes de abrir o Chromium, que continua com a seta normal: com um mouse de verdade a seta
+# aparece (e a página esconde quando ele fica parado).
+HIDDEN=/usr/share/playzin/hidden-cursor/default
+rm -rf /usr/share/icons/playzin-hidden
+install -d -m 755 "$HIDDEN/cursors"
+printf '[Icon Theme]\nName=default\nComment=Seta invisível (Playzin)\n' > "$HIDDEN/index.theme"
+# Arquivo Xcursor: cabeçalho, 1 entrada no índice e uma imagem 1x1 transparente (tamanho nominal 24).
+printf 'Xcur\x10\x00\x00\x00\x00\x00\x01\x00\x01\x00\x00\x00' > "$HIDDEN/cursors/default"
+printf '\x02\x00\xfd\xff\x18\x00\x00\x00\x1c\x00\x00\x00' >> "$HIDDEN/cursors/default"
+printf '\x24\x00\x00\x00\x02\x00\xfd\xff\x18\x00\x00\x00\x01\x00\x00\x00' >> "$HIDDEN/cursors/default"
+printf '\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00' >> "$HIDDEN/cursors/default"
+chmod 644 "$HIDDEN/cursors/default"
+for name in left_ptr arrow top_left_arrow pointer text xterm; do
+  ln -sfn default "$HIDDEN/cursors/$name"
+done
+
 step "Chromium: nunca oferecer tradução"
 # O pacote do Chromium lê uma das duas pastas, conforme a versão do Raspberry Pi OS.
 for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
@@ -152,6 +173,8 @@ step "Serviços systemd"
 install -d -m 755 "$APP_DIR"
 install -m 755 "$FILES/update-guard.sh" "$APP_DIR/update-guard.sh"
 install -m 644 "$FILES/playzin-kiosk.pam" /etc/pam.d/playzin-kiosk
+# O serviço da tela mudou (o ambiente do cage, por exemplo): ela reinicia no fim da atualização.
+cmp -s "$FILES/playzin-kiosk.service" /etc/systemd/system/playzin-kiosk.service || touch "$STATE/restart-kiosk"
 for unit in playzin-daemon.service playzin-kiosk.service playzin-system.service; do
   install -m 644 "$FILES/$unit" "/etc/systemd/system/$unit"
 done
