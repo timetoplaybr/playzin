@@ -92,12 +92,15 @@ export class PipewireBackend extends AudioBackend {
   private async readSnapshot(): Promise<AudioSnapshot> {
     const objects = JSON.parse(await run('pw-dump', [], 8000)) as PwObject[];
     let defaultSink: string | null = null;
+    let chosen = false;
     const sinks: { id: number; props: Record<string, unknown> }[] = [];
     for (const obj of objects) {
       const props = obj.info?.props ?? obj.props ?? {};
       if (obj.type === 'PipeWire:Interface:Node' && props['media.class'] === 'Audio/Sink') sinks.push({ id: obj.id, props });
       if (obj.type === 'PipeWire:Interface:Metadata' && props['metadata.name'] === 'default') {
         for (const entry of obj.metadata ?? []) {
+          // "configured" = a escolha de alguém (wpctl set-default), que o WirePlumber guarda entre boots.
+          if (entry.key === 'default.configured.audio.sink') chosen = true;
           if (entry.key !== 'default.audio.sink') continue;
           const value = typeof entry.value === 'string' ? safeJson(entry.value) : entry.value;
           if (value && typeof value === 'object' && typeof (value as { name?: unknown }).name === 'string') {
@@ -131,7 +134,7 @@ export class PipewireBackend extends AudioBackend {
       const match = /Volume:\s*([\d.]+)/.exec(text);
       if (match) volume = Math.round(Number(match[1]) * 100);
     }
-    return { outputs: outputs.map(({ port: _p, ...o }) => o), current, volume: Math.max(0, Math.min(100, volume)) };
+    return { outputs: outputs.map(({ port: _p, ...o }) => o), current, volume: Math.max(0, Math.min(100, volume)), chosen };
   }
 
   private wpctl(args: string[]): Promise<string> {

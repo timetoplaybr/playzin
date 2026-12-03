@@ -12,7 +12,9 @@ export interface AudioControllerEvents {
  * Regras do console em cima do backend de som:
  * - um fone ou caixa Bluetooth que conecta vira a saída do som na hora;
  * - quando ele desconecta, o som volta para onde estava antes (normalmente a TV);
- * - a TV fica sabendo (aviso "o som voltou para a TV"), para ninguém ficar sem som sem entender.
+ * - a TV fica sabendo (aviso "o som voltou para a TV"), para ninguém ficar sem som sem entender;
+ * - enquanto ninguém escolheu uma saída, o som vai para a TV (o sistema de som, sozinho, às vezes
+ *   prefere a saída de fone P2 do Raspberry Pi, e aí a TV fica muda).
  */
 export class AudioController extends EventEmitter<AudioControllerEvents> {
   private known = new Map<string, AudioOutput>();
@@ -20,6 +22,8 @@ export class AudioController extends EventEmitter<AudioControllerEvents> {
   /** Saída em uso antes de um fone Bluetooth entrar (para onde o som volta quando ele sai). */
   private beforeBluetooth: string | null = null;
   private chain: Promise<void> = Promise.resolve();
+  /** Já tentou pôr o som na TV (quando ninguém escolheu)? Uma vez só, para não insistir se falhar. */
+  private triedTv = false;
   private stateTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -105,6 +109,14 @@ export class AudioController extends EventEmitter<AudioControllerEvents> {
     const prev = this.known;
     const now = new Map(snap.outputs.map((o) => [o.id, o]));
     let current = snap.current;
+
+    // Ninguém escolheu ainda: TV. (Escolher grava a escolha, então isso acontece uma vez só.)
+    const tv = snap.outputs.find((o) => o.kind === 'hdmi');
+    if (!snap.chosen && !this.triedTv && tv && current !== tv.id && now.get(current ?? '')?.kind !== 'bluetooth') {
+      this.triedTv = true;
+      this.log.info(`[som] nenhuma saída escolhida ainda: usando ${tv.name}`);
+      current = await this.trySet(tv.id, current);
+    }
 
     if (prev.size > 0) {
       const added = snap.outputs.filter((o) => o.kind === 'bluetooth' && !prev.has(o.id));

@@ -8,6 +8,11 @@ export interface AudioSnapshot {
   current: string | null;
   /** Volume da saída em uso, 0–100. */
   volume: number;
+  /**
+   * Alguém já escolheu uma saída (pela tela, ou o console ao trocar para um fone)? Enquanto não,
+   * quem escolhe é o sistema de som, que às vezes prefere a saída de fone (P2) à TV.
+   */
+  chosen: boolean;
 }
 
 export interface AudioBackendEvents {

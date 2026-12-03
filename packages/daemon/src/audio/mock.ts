@@ -15,6 +15,7 @@ export class MockAudioBackend extends AudioBackend {
   readonly name = 'mock' as const;
   private bluetooth: AudioOutput[] = [];
   private current = 'mock-hdmi';
+  private chosen = false;
   private volumes = new Map<string, number>([
     ['mock-hdmi', 60],
     ['mock-jack', 60],
@@ -24,12 +25,13 @@ export class MockAudioBackend extends AudioBackend {
   async stop(): Promise<void> {}
 
   snapshot(): AudioSnapshot {
-    return { outputs: this.outputs(), current: this.current, volume: this.volumes.get(this.current) ?? 50 };
+    return { outputs: this.outputs(), current: this.current, volume: this.volumes.get(this.current) ?? 50, chosen: this.chosen };
   }
 
   async setOutput(id: string): Promise<void> {
     if (!this.outputs().some((o) => o.id === id)) throw new AudioError('Essa saída de som não está mais disponível.');
     this.current = id;
+    this.chosen = true;
     this.emit('changed');
   }
 
