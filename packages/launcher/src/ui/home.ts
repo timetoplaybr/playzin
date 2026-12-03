@@ -98,6 +98,15 @@ type Panel =
   | 'backup'
   | null;
 
+/**
+ * Modo ocioso: sem ninguém mexer por este tempo, o menu para as animações de enfeite e lê os
+ * controles mais devagar. Sem nada mudando na tela, o Chromium para de produzir quadros: no
+ * Raspberry Pi, isso tira do menu parado cerca de metade de um núcleo de CPU.
+ */
+const IDLE_AFTER_MS = 10_000;
+/** Leitura dos controles no modo ocioso (o aperto que acorda é percebido em até isso). */
+const IDLE_POLL_MS = 50;
+
 /** Linhas de Configurações, na ordem da tela. Bluetooth, atualização e backup abrem um painel próprio. */
 const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup'] as const;
 type SettingsRow = (typeof SETTINGS_ROWS)[number];
@@ -166,6 +175,10 @@ export class HomeUI {
   private confirmDelete: string | null = null;
   private active = true;
   private rafId: number | undefined;
+  /** Modo ocioso: a leitura dos controles roda por timer (IDLE_POLL_MS) em vez de a cada quadro. */
+  private idle = false;
+  private idleTimer: number | undefined;
+  private lastActivity = performance.now();
   private held: { action: Action; since: number; last: number } | null = null;
   private frame = 0;
   private connected = false;
@@ -366,6 +379,10 @@ export class HomeUI {
 
     this.updateClock();
     window.setInterval(() => this.updateClock(), 5000);
+    // Teclado e mouse acordam o modo ocioso na hora (o controle é percebido pela leitura).
+    for (const type of ['keydown', 'pointermove', 'pointerdown', 'wheel'] as const) {
+      window.addEventListener(type, () => this.wake(), { passive: true });
+    }
     this.updatePads();
     this.renderTiles();
     this.renderStatus();
@@ -381,12 +398,36 @@ export class HomeUI {
       this.input = new PlayerInput({ player: 0 });
       this.root.classList.remove('sleeping');
       this.el.tiles.querySelectorAll('.launching').forEach((n) => n.classList.remove('launching'));
-      if (this.rafId === undefined) this.loop();
+      this.lastActivity = performance.now();
+      this.setIdle(false);
+      if (this.rafId === undefined && this.idleTimer === undefined) this.loop();
     } else {
       this.root.classList.add('sleeping');
-      if (this.rafId !== undefined) cancelAnimationFrame(this.rafId);
-      this.rafId = undefined;
+      this.stopLoop();
     }
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== undefined) cancelAnimationFrame(this.rafId);
+    if (this.idleTimer !== undefined) window.clearTimeout(this.idleTimer);
+    this.rafId = undefined;
+    this.idleTimer = undefined;
+  }
+
+  /** Alguém mexeu: sai do modo ocioso (volta a ler a cada quadro e a animar). */
+  private wake(): void {
+    this.lastActivity = performance.now();
+    if (!this.idle) return;
+    this.setIdle(false);
+    if (this.active) {
+      this.stopLoop();
+      this.loop();
+    }
+  }
+
+  private setIdle(idle: boolean): void {
+    this.idle = idle;
+    this.root.classList.toggle('idle', idle);
   }
 
   /** O console vai reiniciar para usar a versão nova. */
@@ -1289,9 +1330,20 @@ export class HomeUI {
   // ---------------------------------------------------------------- input
 
   private loop = (): void => {
-    this.rafId = requestAnimationFrame(this.loop);
+    this.rafId = undefined;
+    this.idleTimer = undefined;
     if (!this.active) return;
     this.input.update();
+    const now = performance.now();
+    if (ACTIONS.some((a) => this.input.isDown(a))) {
+      this.lastActivity = now;
+      if (this.idle) this.setIdle(false);
+    } else if (!this.idle && now - this.lastActivity > IDLE_AFTER_MS && !this.splash.isOpen) {
+      this.setIdle(true);
+    }
+    // Ocioso: um timer basta (e não pede quadros ao Chromium). Senão, a cada quadro.
+    if (this.idle) this.idleTimer = window.setTimeout(this.loop, IDLE_POLL_MS);
+    else this.rafId = requestAnimationFrame(this.loop);
     if (++this.frame % 30 === 0) this.updatePads();
     // Protetor de tela na tela (ou acabou de acordar): o aperto que acorda não faz nada no menu.
     if (this.actions.screensaver.blocksInput) {

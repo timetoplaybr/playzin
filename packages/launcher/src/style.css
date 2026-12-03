@@ -305,6 +305,17 @@ svg {
   will-change: opacity;
 }
 
+/* Menu ocioso (home.ts): sem ninguém mexer, a moldura fica acesa e parada e os enfeites param.
+   Sem nada se movendo, o Chromium não precisa desenhar quadro nenhum. */
+#home.idle .tile.focused::after,
+#home.idle .sys-btn.focused .sys-icon::after,
+#home.idle .profile.focused::after,
+#home.idle .vk-key.focused::after,
+#home.idle .pf-card.focused .pf-avatar::after,
+#home.idle .empty-slot svg {
+  animation: none;
+}
+
 /* Ordem dos jogadores: o pulso é no próprio item (transparência apagaria o texto junto). */
 @keyframes focus-pulse-color {
   0%,
