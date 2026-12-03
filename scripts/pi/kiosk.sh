@@ -29,6 +29,21 @@ unset XCURSOR_PATH
 
 # Idioma pt-BR (o Raspberry Pi OS vem em inglês): com a página e o Chromium no mesmo idioma, ele
 # não oferece tradução. A política instalada pelo setup.sh (TranslateEnabled) desliga de vez.
+# O que um console não usa, desligado (menos CPU e memória no Pi). O console só abre páginas dele
+# mesmo (o menu e os jogos, servidos pelo daemon no próprio Pi): nada de atualização de
+# componentes, sincronização, verificação de sites, relatórios, extensões nem o processo de página
+# "reserva" que o Chromium deixa pronto para a próxima navegação.
+# Atenção: o Chromium só respeita o ÚLTIMO --disable-features; tudo vai nesta lista.
+DISABLED_FEATURES=(
+  Translate TranslateUI           # nunca oferecer tradução (o console é em português)
+  MediaRouter                     # transmitir para Chromecast
+  OptimizationHints               # dicas de otimização baixadas do Google
+  AutofillServerCommunication     # preenchimento automático consultando servidores
+  CertificateTransparencyComponentUpdater
+  SpareRendererForSitePerProcess  # processo de página reserva (~70 MB à toa no console)
+)
+FEATURES="$(IFS=,; echo "${DISABLED_FEATURES[*]}")"
+
 exec "$CHROMIUM" \
   --kiosk \
   --lang=pt-BR \
@@ -38,8 +53,18 @@ exec "$CHROMIUM" \
   --disable-infobars \
   --no-first-run \
   --disable-session-crashed-bubble \
-  --disable-features=Translate,TranslateUI,MediaRouter \
+  --disable-features="$FEATURES" \
   --check-for-update-interval=31536000 \
+  --disable-background-networking \
+  --disable-component-update \
+  --disable-sync \
+  --disable-default-apps \
+  --disable-extensions \
+  --disable-breakpad \
+  --disable-domain-reliability \
+  --disable-client-side-phishing-detection \
+  --no-pings \
+  --password-store=basic \
   --autoplay-policy=no-user-gesture-required \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \

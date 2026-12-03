@@ -1,11 +1,18 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AudioOutput, AudioOutputKind } from '@playzin/shared';
+import { PwMonitorParser } from './pw-monitor.js';
 import { AudioBackend, AudioError, type AudioSnapshot } from './types.js';
 
-/** De quanto em quanto tempo o console olha o som (fone que liga/desliga, volume mudado no fone). */
+/** Sem a "campainha" (pw-dump --monitor), o console olha o som de quanto em quanto tempo. */
 const POLL_MS = 2000;
+/** Com a campainha: no máximo uma leitura por isto (som tocando pode gerar avisos seguidos). */
+const MIN_READ_GAP_MS = 1000;
+/** Com a campainha: uma leitura de segurança de vez em quando (se algum aviso se perder). */
+const SAFETY_MS = 60_000;
+/** A campainha caiu (o PipeWire reiniciou?): tenta abrir de novo depois disto. */
+const MONITOR_RETRY_MS = 5000;
 
 /**
  * Som no Raspberry Pi pelo PipeWire (instalado pelo setup.sh, rodando como serviço do usuário
@@ -13,6 +20,10 @@ const POLL_MS = 2000;
  *
  * O PipeWire também é quem toca o som nos fones Bluetooth: com ele rodando, o BlueZ consegue
  * conectar o perfil de áudio (A2DP) e o fone vira uma saída de som como a TV.
+ *
+ * Quando ler: um `pw-dump --monitor` fica aberto e avisa quando algo muda (a "campainha"); só
+ * então o console lê tudo de novo. Parado, não abre programa nenhum (antes eram dois a cada 2 s),
+ * e um fone que conecta vira a saída na hora. Se a campainha cair, volta a ler a cada 2 s.
  */
 export class PipewireBackend extends AudioBackend {
   readonly name = 'pipewire' as const;
@@ -23,6 +34,13 @@ export class PipewireBackend extends AudioBackend {
   private soon: NodeJS.Timeout[] = [];
   private polling: Promise<void> | null = null;
   private failing = false;
+  private monitor: ChildProcess | null = null;
+  private monitorRetry: NodeJS.Timeout | undefined;
+  private stopped = false;
+  private lastRead = 0;
+  private pendingRead: NodeJS.Timeout | undefined;
+  private lastSafety = Date.now();
+  private readAgain = false;
 
   /** O PipeWire está instalado? (Se ele ainda não subiu, o console espera: a lista vem depois.) */
   static isAvailable(): boolean {
@@ -31,13 +49,63 @@ export class PipewireBackend extends AudioBackend {
   }
 
   async start(): Promise<void> {
+    this.stopped = false;
     await this.poll();
-    this.timer = setInterval(() => void this.poll(), POLL_MS);
+    this.startMonitor();
+    // Sem campainha: lê a cada 2 s. Com ela: só a leitura de segurança, de minuto em minuto.
+    this.timer = setInterval(() => {
+      if (!this.monitor) return void this.poll();
+      if (Date.now() - this.lastSafety > SAFETY_MS) {
+        this.lastSafety = Date.now();
+        void this.poll();
+      }
+    }, POLL_MS);
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     clearInterval(this.timer);
+    clearTimeout(this.monitorRetry);
+    clearTimeout(this.pendingRead);
     for (const t of this.soon) clearTimeout(t);
+    this.monitor?.kill();
+    this.monitor = null;
+  }
+
+  /** A "campainha": pw-dump --monitor aberto, avisando quando algo do som muda. */
+  private startMonitor(): void {
+    if (this.stopped) return;
+    const parser = new PwMonitorParser();
+    let child: ChildProcess;
+    try {
+      child = spawn('pw-dump', ['--monitor', '--no-colors'], { env: pwEnv(), stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      this.monitorRetry = setTimeout(() => this.startMonitor(), MONITOR_RETRY_MS);
+      return;
+    }
+    this.monitor = child;
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (text: string) => {
+      if (parser.push(text)) this.somethingChanged();
+    });
+    child.on('error', () => undefined);
+    child.on('exit', () => {
+      if (this.monitor === child) this.monitor = null;
+      if (!this.stopped) this.monitorRetry = setTimeout(() => this.startMonitor(), MONITOR_RETRY_MS);
+    });
+  }
+
+  /** A campainha tocou: lê já (se faz tempo que não lê) ou logo depois do intervalo mínimo. */
+  private somethingChanged(): void {
+    if (this.pendingRead) return;
+    const wait = this.lastRead + MIN_READ_GAP_MS - Date.now();
+    this.pendingRead = setTimeout(
+      () => {
+        this.pendingRead = undefined;
+        void this.poll();
+      },
+      Math.max(0, wait),
+    );
   }
 
   snapshot(): AudioSnapshot | null {
@@ -67,9 +135,19 @@ export class PipewireBackend extends AudioBackend {
   }
 
   private poll(): Promise<void> {
-    // Uma leitura por vez: pedidos que chegam durante a leitura esperam por ela.
-    this.polling ??= this.read().finally(() => {
+    // Uma leitura por vez. Um pedido que chega durante a leitura pode ser de uma mudança que ela
+    // não pegou: então lê mais uma vez logo depois.
+    if (this.polling) {
+      this.readAgain = true;
+      return this.polling;
+    }
+    this.lastRead = Date.now();
+    this.polling = this.read().finally(() => {
       this.polling = null;
+      if (this.readAgain) {
+        this.readAgain = false;
+        void this.poll();
+      }
     });
     return this.polling;
   }
@@ -183,9 +261,13 @@ function hdmiStatus(port: number): string | null {
   }
 }
 
+/** O daemon roda como serviço do sistema (sem sessão de login): o PipeWire do usuário fica em /run/user/<uid>. */
+function pwEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}` };
+}
+
 function run(cmd: string, args: string[], timeout: number): Promise<string> {
-  // O daemon roda como serviço do sistema (sem sessão de login): o PipeWire do usuário fica em /run/user/<uid>.
-  const env = { ...process.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}` };
+  const env = pwEnv();
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { env, timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || err.message).trim().split('\n')[0]));
