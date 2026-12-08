@@ -259,13 +259,29 @@ function pack(project: GameProject, destination: string | undefined, opts: { bui
     for (const e of entries) fs.rmSync(path.join(dest, e), { recursive: true, force: true });
   }
   log.step(`Gravando em ${dest}…`);
-  fs.cpSync(project.outDir, dest, { recursive: true });
+  // Cópia própria, arquivo por arquivo: no Windows, fs.cpSync para a raiz de uma unidade (E:\)
+  // derruba o Node 22 sem nem dar erro (o pendrive ficava limpo e sem o jogo).
+  copyTree(project.outDir, dest);
   const check = inspectCartridge(dest);
   if (check.errors.length) throw new CliError(`A cópia no pendrive ficou com problemas: ${check.errors.join('; ')}`);
   log.ok(`Cartucho ${c.bold(manifest.name)} v${manifest.version} gravado. Pode ejetar o pendrive e plugar no console.`);
 }
 
 // ---------------------------------------------------------------- utilidades
+
+/** Copia uma pasta para outra (que já existe), arquivo por arquivo. */
+function copyTree(from: string, to: string): void {
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, entry.name);
+    const dst = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      fs.mkdirSync(dst, { recursive: true });
+      copyTree(src, dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
 
 function parsePlayers(value: string | undefined): CartridgeManifest['players'] {
   if (!value) return 1;
