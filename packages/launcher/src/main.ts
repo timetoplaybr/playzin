@@ -210,6 +210,19 @@ connection.onMessage((msg) => {
       if (frame.isOpen) stopPlaying();
       home.onPowerAction(msg.action, msg.simulated);
       break;
+    case 'factory-reset':
+      // O que a tela guarda (lista de jogos, cores, ajustes) também é apagado. No console, o
+      // Chromium inteiro é apagado de qualquer jeito; no PC, é isto que deixa a tela como nova.
+      try {
+        localStorage.clear();
+      } catch {
+        /* sem localStorage */
+      }
+      home.onFactoryReset(msg.simulated);
+      break;
+    case 'factory-reset-error':
+      home.onFactoryResetError(msg.message);
+      break;
     case 'power-error':
       home.onPowerError(msg.message);
       break;

@@ -14,6 +14,7 @@ import { ActivityPanel } from './activity-panel';
 import { CapturesPanel } from './captures-panel';
 import { GamePage } from './game-page';
 import { UpdatePanel } from './update-panel';
+import { ResetPanel } from './reset-panel';
 import { BackupPanel, summary as backupSummary } from './backup-panel';
 import { TrophiesPanel } from './trophies-panel';
 import { PowerPanel } from './power-panel';
@@ -95,6 +96,7 @@ type Panel =
   | 'power'
   | 'game'
   | 'update'
+  | 'reset'
   | 'backup'
   | null;
 
@@ -108,16 +110,17 @@ const IDLE_AFTER_MS = 10_000;
 const IDLE_POLL_MS = 50;
 
 /** Linhas de Configurações, na ordem da tela. Bluetooth, atualização e backup abrem um painel próprio. */
-const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup'] as const;
+const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup', 'reset'] as const;
 type SettingsRow = (typeof SETTINGS_ROWS)[number];
-type SettingsPanel = 'bluetooth' | 'update' | 'backup';
+type SettingsPanel = 'bluetooth' | 'update' | 'backup' | 'reset';
 /**
  * Painéis em que a tela acompanha o item selecionado (sem mouse, é o único jeito de ver o que está
  * embaixo). Os outros rolam do próprio jeito: página do jogo, atividade e atualização com ↑/↓,
  * conquistas e capturas com a regra deles.
  */
 const FOLLOW_SELECTION = new Set<Panel>(['settings', 'saves', 'controllers', 'bluetooth', 'wifi', 'backup', 'power']);
-const opensPanel = (row: SettingsRow | undefined): row is SettingsPanel => row === 'bluetooth' || row === 'update' || row === 'backup';
+const opensPanel = (row: SettingsRow | undefined): row is SettingsPanel =>
+  row === 'bluetooth' || row === 'update' || row === 'backup' || row === 'reset';
 
 export interface HomeActions {
   play(cartridge: CartridgeInfo): void;
@@ -152,6 +155,8 @@ export class HomeUI {
   /** Página de detalhes do jogo (Y no jogo, ou A num jogo sem o cartucho). */
   private readonly gamePage: GamePage;
   private readonly updatePanel: UpdatePanel;
+  /** Configurações → Restaurar padrão de fábrica. */
+  private readonly resetPanel: ResetPanel;
   private readonly backupPanel: BackupPanel;
   /** Linha selecionada em Configurações (índice em SETTINGS_ROWS). */
   private settingsRow = 0;
@@ -292,6 +297,12 @@ export class HomeUI {
     });
     this.updatePanel = new UpdatePanel({
       store,
+      sounds,
+      host: () => this.el.panel,
+      toast: (text, kind) => this.showToast(text, kind),
+      hintsChanged: () => this.renderHints(),
+    });
+    this.resetPanel = new ResetPanel({
       sounds,
       host: () => this.el.panel,
       toast: (text, kind) => this.showToast(text, kind),
@@ -454,6 +465,18 @@ export class HomeUI {
     if (this.panel) this.closePanel();
     this.held = null;
     this.powerScreen.start(action, simulated);
+  }
+
+  /** Restaurar padrão de fábrica começou: "Apagando…" por cima de tudo até o console reiniciar. */
+  onFactoryReset(simulated: boolean): void {
+    if (this.panel) this.closePanel(true);
+    this.held = null;
+    this.powerScreen.resetting(simulated);
+  }
+
+  onFactoryResetError(message: string): void {
+    this.powerScreen.cancel();
+    this.showError(message);
   }
 
   onPowerError(message: string): void {
@@ -916,6 +939,7 @@ export class HomeUI {
     if (panel === 'trophies') this.trophiesPanel.open();
     if (panel === 'power') this.powerPanel.open();
     if (panel === 'update') this.updatePanel.open();
+    if (panel === 'reset') this.resetPanel.open();
     if (panel === 'backup') this.backupPanel.open();
     this.el.panel.classList.toggle('wide', panel === 'activity');
     this.el.panel.classList.toggle('album', panel === 'captures');
@@ -950,7 +974,8 @@ export class HomeUI {
     this.returnToGame = null;
     if (!quiet && closing === 'captures' && back) this.openPanel('game', back);
     // Saiu do Bluetooth, da atualização ou do backup: volta para Configurações (de onde eles abrem).
-    if (!quiet && (closing === 'bluetooth' || closing === 'update' || closing === 'backup')) {
+    if (closing === 'reset') this.resetPanel.close();
+    if (!quiet && (closing === 'bluetooth' || closing === 'update' || closing === 'backup' || closing === 'reset')) {
       this.settingsRow = SETTINGS_ROWS.indexOf(closing);
       this.openPanel('settings');
     }
@@ -1055,6 +1080,8 @@ export class HomeUI {
       this.backupPanel.render();
     } else if (this.panel === 'update') {
       this.updatePanel.render();
+    } else if (this.panel === 'reset') {
+      this.resetPanel.render();
     } else if (this.panel === 'game') {
       this.gamePage.render();
     } else if (this.panel === 'captures') {
@@ -1101,6 +1128,11 @@ export class HomeUI {
               ? `Guarda ${backupSummary(this.store.get().backup!.current!, true)} num pendrive comum, e traz de volta.`
               : 'Guarda perfis, saves e capturas num pendrive comum, e traz de volta.'
           }</span>
+        </div>
+        <div class="setting-row danger${this.isSettingsRow('reset') ? ' selected' : ''}">
+          <span class="setting-name">Restaurar padrão de fábrica</span>
+          <span class="setting-choice"><b>Apagar dados</b></span>
+          <span class="setting-help">Apaga perfis, saves, Wi-Fi e aparelhos pareados. Para dar o console a outra pessoa.</span>
         </div>
         <dl class="info">
           <dt>Versão</dt><dd>Playzin ${escapeHtml(this.store.get().update?.version ?? '…')}</dd>
@@ -1171,6 +1203,8 @@ export class HomeUI {
       html = this.backupPanel.hints(hint);
     } else if (this.panel === 'update') {
       html = this.updatePanel.hints(hint);
+    } else if (this.panel === 'reset') {
+      html = this.resetPanel.hints(hint);
     } else if (this.panel === 'game') {
       html = this.gamePage.hints(hint);
     } else if (this.panel === 'captures') {
@@ -1398,6 +1432,14 @@ export class HomeUI {
       const result = this.backupPanel.handleInput({
         justPressed: (a) => this.input.justPressed(a),
         repeatPressed: (a) => this.repeatPressed(a),
+      });
+      if (result === 'close') this.closePanel();
+      return;
+    }
+    if (this.panel === 'reset') {
+      const result = this.resetPanel.handleInput({
+        justPressed: (a) => this.input.justPressed(a),
+        isDown: (a) => this.input.isDown(a),
       });
       if (result === 'close') this.closePanel();
       return;

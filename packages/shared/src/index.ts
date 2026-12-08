@@ -423,6 +423,9 @@ export type ServerMessage =
   /** O console vai desligar/reiniciar agora (o launcher mostra a tela de "Desligando…"). */
   | { type: 'power-action'; action: PowerAction; simulated: boolean }
   | { type: 'power-error'; message: string }
+  /** Restaurar padrão de fábrica começou: a TV mostra "Apagando…" (simulated = no PC, recarrega sozinha). */
+  | { type: 'factory-reset'; simulated: boolean }
+  | { type: 'factory-reset-error'; message: string }
   | { type: 'cartridge-inserted'; cartridge: CartridgeInfo }
   | { type: 'cartridge-removed'; slotId: string }
   | { type: 'cartridge-error'; message: string; source: string };

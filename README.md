@@ -73,7 +73,7 @@ Playzin aparece letra por letra e toca um acorde. Qualquer botão, tecla ou cliq
   de jogo do perfil, jogo a jogo, e quanto cada perfil jogou de cada um), Capturas (o álbum de
   capturas de tela, veja [Capturas de tela](#capturas-de-tela)), Dados salvos (progresso de cada
   jogo, com opção de apagar), Configurações (volume e saída de som, protetor de tela, Bluetooth
-  para fones, teclados e mouses, atualização, backup, versão, status), Tela cheia (também pela tecla **F**)
+  para fones, teclados e mouses, atualização, backup, restaurar padrão de fábrica, versão, status), Tela cheia (também pela tecla **F**)
   e Desligar (veja [Desligar e reiniciar](#desligar-e-reiniciar)).
   O botão de tela cheia some quando o navegador já ocupa a tela toda (modo quiosque do Pi, F11).
   No Chrome/Edge, em tela cheia o Esc continua indo para o jogo; para sair, segure Esc ou use o botão.
@@ -490,6 +490,24 @@ plugado. Ao plugar um, a TV avisa.
   `playzin` limpa o pendrive ao gravar um jogo.
 - No computador, qualquer unidade de `PLAYZIN_DRIVE_ROOTS` (no Windows, D: a Z:) sem `playzin.json`
   aparece como pendrive.
+
+## Restaurar padrão de fábrica
+
+Para dar o console a outra pessoa: **Configurações → Restaurar padrão de fábrica**. A tela mostra o
+que vai ser apagado e o que continua; para confirmar, é preciso **segurar A por 3 segundos** (o A que
+abriu a tela não conta, e um toque rápido não faz nada).
+
+- **Apaga:** perfis, saves, tempo de jogo, conquistas, capturas, artes de fundo, os ajustes da tela
+  (lista de jogos, cores, protetor de tela, botões remapeados), volume e saída de som, as redes Wi-Fi
+  salvas (com as senhas, inclusive a configurada pelo Raspberry Pi Imager), os aparelhos Bluetooth
+  pareados e os registros do sistema.
+- **Mantém:** a versão do sistema, os jogos nos pendrives, os backups feitos em pendrive e o acesso de
+  administrador (o usuário do Imager e o SSH).
+- No console, quem apaga é o `playzin-reset.service` (root), com o script
+  `scripts/pi/files/factory-reset.sh` copiado para `/usr/local/lib/playzin` (só o root altera); o
+  daemon só pode pedir para ele rodar (polkit). No fim, o Pi reinicia e volta como novo: abertura,
+  pareamento automático de controles, criação do primeiro perfil e escolha do Wi-Fi pela TV.
+- No PC (`npm start`), apaga os dados de teste do daemon e esquece os aparelhos e redes simulados.
 
 ## Atualização do sistema pelo Wi-Fi
 

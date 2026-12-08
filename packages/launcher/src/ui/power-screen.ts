@@ -62,6 +62,23 @@ export class PowerScreen {
     this.el.hidden = false;
   }
 
+  /**
+   * Restaurar padrão de fábrica: os dados estão sendo apagados e o console reinicia sozinho.
+   * No simulado (PC), a tela recarrega como nova depois de alguns segundos.
+   */
+  resetting(simulated: boolean): void {
+    window.clearTimeout(this.timer);
+    this.phase = 'going';
+    this.el.classList.remove('off');
+    this.el.innerHTML = `
+      <div class="spinner"></div>
+      <p class="power-title">Apagando os dados…</p>
+      <p class="power-sub">O console reinicia sozinho e volta como novo. Não tire da tomada.</p>`;
+    this.el.hidden = false;
+    this.sounds.powerOff();
+    if (simulated) this.timer = window.setTimeout(() => location.reload(), SIMULATED_MS);
+  }
+
   /** O desligamento falhou: volta para o menu. */
   cancel(): void {
     window.clearTimeout(this.timer);

@@ -3483,3 +3483,64 @@ svg {
 .panel.game-page.has-art > :not(.gp-backdrop) {
   position: relative;
 }
+
+/* ---------- restaurar padrão de fábrica (Configurações) ---------- */
+
+.setting-row.danger .setting-choice b {
+  color: var(--danger);
+}
+
+.reset-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin: 4px 0;
+}
+
+.reset-list {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.reset-list.gone li::marker {
+  color: var(--danger);
+}
+
+.reset-list.kept li::marker {
+  color: var(--accent-2);
+}
+
+.reset-tip {
+  color: var(--muted);
+  font-size: 17px;
+}
+
+/* Segure A: o botão enche da esquerda para a direita (só transform: anima sem redesenhar). */
+.reset-hold {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  padding: 16px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  box-shadow: inset 0 0 0 3px var(--danger);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.reset-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--danger);
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.reset-label {
+  position: relative;
+}

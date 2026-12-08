@@ -18,6 +18,7 @@ import type { WifiController } from './wifi/controller.js';
 import { WifiError } from './wifi/types.js';
 import { BluetoothError } from './bluetooth/types.js';
 import { PowerError, type PowerController } from './power.js';
+import { ResetError, type FactoryReset } from './factory-reset.js';
 import type { PhoneHub } from './phone/hub.js';
 import { UpdateError, type Updater } from './update/updater.js';
 import { BackupError, type BackupManager } from './backup.js';
@@ -40,6 +41,7 @@ export async function createServer(
   backup: BackupManager,
   backgrounds: BackgroundStore,
   audio: AudioController,
+  reset: FactoryReset,
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: process.env.PLAYZIN_LOG_LEVEL ?? 'info' } });
 
@@ -241,6 +243,16 @@ export async function createServer(
       return audio.state();
     } catch (err) {
       return audioFail(reply, err);
+    }
+  });
+
+  // ---- Restaurar padrão de fábrica (Configurações, segurando A) ----
+  app.post<{ Body: { confirm?: unknown } }>('/api/factory-reset', async (req, reply) => {
+    try {
+      await reset.request(req.body?.confirm);
+      return reply.code(202).send({ ok: true });
+    } catch (err) {
+      return reply.code(err instanceof ResetError ? err.status : 500).send({ error: (err as Error).message });
     }
   });
 
@@ -565,6 +577,8 @@ export async function createServer(
   phone.on('left', (pad) => broadcast({ type: 'phone-left', pad }));
   phone.on('input', (id, b, x, y) => broadcast({ type: 'phone-input', id, b, x, y }));
   power.on('error', (message) => broadcast({ type: 'power-error', message }));
+  reset.on('started', (simulated) => broadcast({ type: 'factory-reset', simulated }));
+  reset.on('error', (message) => broadcast({ type: 'factory-reset-error', message }));
 
   return app;
 }

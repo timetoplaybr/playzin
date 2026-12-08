@@ -168,6 +168,8 @@ printf '%s\n' "$KEY" > /etc/playzin/release-public.pem.new
 chmod 644 /etc/playzin/release-public.pem.new
 mv -f /etc/playzin/release-public.pem.new /etc/playzin/release-public.pem
 install -m 755 "$FILES/system-agent.mjs" /usr/local/lib/playzin/system-agent.mjs
+# Restaurar padrão de fábrica (Configurações, na TV): também uma cópia que só o root altera.
+install -m 755 "$FILES/factory-reset.sh" /usr/local/lib/playzin/factory-reset.sh
 
 step "Boot mais rápido: tirar do caminho o que um console não usa"
 # Medido no Pi: estes serviços atrasavam a TV ou disputavam a CPU logo no boot.
@@ -197,7 +199,7 @@ install -m 755 "$FILES/update-guard.sh" "$APP_DIR/update-guard.sh"
 install -m 644 "$FILES/playzin-kiosk.pam" /etc/pam.d/playzin-kiosk
 # O serviço da tela mudou (o ambiente do cage, por exemplo): ela reinicia no fim da atualização.
 cmp -s "$FILES/playzin-kiosk.service" /etc/systemd/system/playzin-kiosk.service || touch "$STATE/restart-kiosk"
-for unit in playzin-daemon.service playzin-kiosk.service playzin-system.service; do
+for unit in playzin-daemon.service playzin-kiosk.service playzin-system.service playzin-reset.service; do
   install -m 644 "$FILES/$unit" "/etc/systemd/system/$unit"
 done
 systemctl daemon-reload

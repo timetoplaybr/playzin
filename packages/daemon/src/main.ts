@@ -16,6 +16,7 @@ import { PhoneHub } from './phone/hub.js';
 import { Updater } from './update/updater.js';
 import { BackupManager } from './backup.js';
 import { BackgroundStore } from './background-store.js';
+import { FactoryReset } from './factory-reset.js';
 import { REPO_ROOT } from './config.js';
 import { ProfileStore } from './profile-store.js';
 import { SaveStore } from './save-store.js';
@@ -134,7 +135,19 @@ async function main(): Promise<void> {
 
   const backgrounds = new BackgroundStore(config.backgroundsDir, { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) });
 
-  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio);
+  // Restaurar padrão de fábrica: no console, o serviço playzin-reset (root); no PC, apaga os dados de teste.
+  const reset = new FactoryReset(
+    {
+      unitFile: process.env.PLAYZIN_RESET_UNIT_FILE ?? '/etc/systemd/system/playzin-reset.service',
+      systemctl: process.env.PLAYZIN_SYSTEMCTL ? (JSON.parse(process.env.PLAYZIN_SYSTEMCTL) as string[]) : ['systemctl'],
+      underSystemd,
+      local: { dirs: [config.savesDir, config.screenshotsDir, config.backgroundsDir], files: [config.profilesFile] },
+    },
+    { stores: [profiles, playtime, achievements, screenshots], bluetooth, wifi },
+    { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+  );
+
+  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio, reset);
 
   const sources: CartridgeSource[] = [];
   const wantUdisks = config.sourceMode === 'udisks' || (config.sourceMode === 'auto' && hasUdisks);

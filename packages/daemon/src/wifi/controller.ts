@@ -82,6 +82,11 @@ export class WifiController extends EventEmitter<WifiControllerEvents> {
     };
   }
 
+  /** Redes salvas (por perto ou não): o restaurar padrão de fábrica esquece todas. */
+  knownNetworks(): string[] {
+    return this.backend ? [...this.backend.snapshot().known] : [];
+  }
+
   async scan(): Promise<void> {
     if (!this.backend) throw new WifiError('Este console não controla o Wi-Fi.');
     await this.backend.scan();

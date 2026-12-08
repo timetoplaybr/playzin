@@ -1,0 +1,8 @@
+[Unit]
+Description=Playzin: restaurar padrão de fábrica (apaga os dados de quem usa e reinicia)
+
+[Service]
+# Roda como root, uma vez por pedido (Configurações → Restaurar padrão de fábrica, na TV).
+Type=oneshot
+ExecStart=/usr/local/lib/playzin/factory-reset.sh
+TimeoutStartSec=5min
