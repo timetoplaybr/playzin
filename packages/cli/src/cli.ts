@@ -6,12 +6,17 @@ import { MANIFEST_FILE, type CartridgeManifest } from '@playzin/shared';
 import { inspectCartridge, isFile } from './checks.js';
 import { resolveDevSlot } from './console-root.js';
 import { c, CliError, formatBytes, log } from './log.js';
+import { createGame, humanize } from './new-game.js';
 import { loadProject, readManifest, relative, savePackageJson, slugify, writeManifest, type GameProject } from './project.js';
 
 const VERSION = '0.1.0';
 
 const HELP = `
 ${c.bold('playzin')} ${c.dim(VERSION)} — cartuchos para o console Playzin
+
+${c.bold('Jogo novo')} (no padrão do Playzin: Phaser + React + TS + Vite, já integrado ao console):
+  playzin new <pasta>       cria o jogo nessa pasta (git, npm install, playzin.json, README, CLAUDE.md)
+                            ${c.dim('da pasta do Playzin: npm run novo-jogo -- ../meu-jogo --name "Meu Jogo"')}
 
 ${c.bold('Uso')} (dentro da pasta do jogo):
   playzin init              prepara o jogo: playzin.json, scripts e dicas de integração
@@ -25,7 +30,12 @@ ${c.bold('Opções')}
   --no-build                usa o build que já existe (build, insert, pack)
   --out <pasta>             pasta do build (padrão: dist)
   --slot <pasta>            pasta do console de desenvolvimento (padrão: dev-slot do Playzin)
-  --players <n | min-max>   jogadores no init (ex.: 2 ou 1-2)
+  --players <n | min-max>   jogadores no new/init (ex.: 2 ou 1-2; padrão 1)
+  --name <nome>             new: nome do jogo (padrão: o da pasta)
+  --id <id>                 new: id do cartucho (padrão: a partir do nome)
+  --author <nome>           new: autor (padrão: o primeiro nome do git)
+  --no-install              new: não roda o npm install
+  --no-git                  new: não cria o repositório git
   --all                     eject: remove todos os cartuchos do dev-slot
   --force                   init: sobrescreve o playzin.json · pack: grava mesmo com outros arquivos no pendrive
 `;
@@ -42,6 +52,11 @@ async function main(argv: string[]): Promise<void> {
       out: { type: 'string', default: 'dist' },
       slot: { type: 'string' },
       players: { type: 'string' },
+      name: { type: 'string' },
+      id: { type: 'string' },
+      author: { type: 'string' },
+      'no-install': { type: 'boolean', default: false },
+      'no-git': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -55,6 +70,16 @@ async function main(argv: string[]): Promise<void> {
 
   const opts = { ...values, build: !values['no-build'] };
   switch (command) {
+    case 'new':
+    case 'novo':
+      return createGame(rest[0], {
+        name: opts.name,
+        id: opts.id,
+        author: opts.author,
+        players: parsePlayers(opts.players),
+        install: !opts['no-install'],
+        git: !opts['no-git'],
+      });
     case 'init':
       return init(loadProject(process.cwd(), opts.out), opts);
     case 'build':
@@ -304,16 +329,6 @@ function titleFromHtml(root: string): string | undefined {
     .replace(/&#39;/g, "'")
     .trim();
   return title && title.length <= 80 ? title : undefined;
-}
-
-function humanize(name: string): string {
-  return name
-    .replace(/^@[^/]+\//, '')
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(' ')
-    .slice(0, 80);
 }
 
 function safeName(file: string): string | undefined {

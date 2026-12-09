@@ -20,8 +20,9 @@
     "dev:launcher": "npm run dev -w @playzin/launcher",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "cart:insert": "npm run cartucho -w hello-playzin",
-    "cart:eject": "playzin eject --all",
+    "cart:eject": "node packages/cli/dist/cli.js eject --all",
     "cart:pack": "npm run cartucho:pendrive -w hello-playzin --",
+    "novo-jogo": "node packages/cli/dist/cli.js new",
     "release:pack": "npm run build && node scripts/release/build-release.mjs --out release"
   },
   "engines": {

@@ -1,0 +1,114 @@
+/* Cores do jogo (as mesmas de COLORS em src/game/constants.ts). Troque o tema aqui e lá. */
+:root {
+  color-scheme: dark;
+  --bg: #120c24;
+  --ink: #f6e7c8;
+  --gold: #f2c14e;
+  --panel: #1d1433;
+  --panel-edge: #2a1d4d;
+  --soft: #c8b8ff;
+  --dim: #6a5a9a;
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+body { font-family: 'Press Start 2P', monospace; font-size: 10px; }
+#app { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; }
+/* o jogo ocupa o maior 16:9 que couber */
+#game-container { width: min(100%, calc((100vh - 64px) * 16 / 9)); aspect-ratio: 16 / 9; }
+#game-container canvas { image-rendering: pixelated; display: block; box-shadow: 0 0 0 4px var(--panel-edge), 0 10px 40px #0008; }
+
+/* ------------------------------------------------------------------ janela de controles
+   Pixel art também no HTML: bordas em degrau, sem cantos arredondados nem sombras borradas.
+   Tudo é medido em --u, o "pixel" da janela. */
+
+.help-hint {
+  position: fixed; right: 12px; bottom: 6px; display: flex; align-items: center; gap: 4px;
+  background: none; border: 0; color: var(--ink); opacity: .5; font: inherit; font-size: 8px; cursor: pointer;
+  --u: 1px;
+}
+.help-hint:hover { opacity: .95; }
+.help-hint .key { min-width: 18px; height: 16px; padding: 0 3px; font-size: 8px; }
+
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: #0a0618e6;
+}
+
+.sheet {
+  --u: 2px;
+  width: min(100% - 8 * var(--u), 1200px);
+  max-height: calc(100% - 8 * var(--u));
+  overflow: auto;
+  padding: calc(10 * var(--u)) calc(14 * var(--u)) calc(8 * var(--u));
+  background: var(--panel);
+  font-size: 8px;
+  line-height: 1.9;
+  box-shadow:
+    0 calc(-2 * var(--u)) 0 var(--gold), 0 calc(2 * var(--u)) 0 var(--gold),
+    calc(-2 * var(--u)) 0 0 var(--gold), calc(2 * var(--u)) 0 0 var(--gold),
+    0 calc(-4 * var(--u)) 0 var(--panel-edge), 0 calc(4 * var(--u)) 0 var(--panel-edge),
+    calc(-4 * var(--u)) 0 0 var(--panel-edge), calc(4 * var(--u)) 0 0 var(--panel-edge);
+}
+/* telas maiores (a TV do console): letras e "pixels" maiores */
+@media (min-width: 960px) and (min-height: 720px) { .sheet { font-size: 12px; --u: 3px; } }
+@media (min-width: 1800px) and (min-height: 1000px) { .sheet { font-size: 16px; --u: 4px; } }
+
+.sheet-head { text-align: center; margin-bottom: calc(8 * var(--u)); }
+.sheet h1 { margin: 0; font-size: 2em; line-height: 1.4; color: var(--gold); text-shadow: var(--u) var(--u) 0 var(--panel-edge); }
+.sheet .where { display: inline-block; margin: calc(4 * var(--u)) 0 0; padding: var(--u) calc(6 * var(--u)); background: var(--panel-edge); color: var(--soft); }
+
+.help-table { width: 100%; border-collapse: collapse; }
+.help-table th { text-align: left; padding: 0 calc(4 * var(--u)) calc(4 * var(--u)); font-weight: normal; }
+.help-table td { padding: calc(3 * var(--u)) calc(4 * var(--u)); vertical-align: middle; }
+.help-table tbody tr:nth-child(even) { background: #ffffff08; }
+.help-table td.label { color: var(--soft); width: 24%; }
+
+.tag {
+  display: inline-block; padding: var(--u) calc(4 * var(--u)); color: #fff; background: var(--c);
+  text-shadow: var(--u) var(--u) 0 #0006;
+  box-shadow: 0 calc(2 * var(--u)) 0 #0006;
+}
+.tag.pad { --c: #b08a2e; }
+
+/* teclas: tampinhas de pixel com "altura" (borda mais grossa embaixo) */
+.key {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  min-width: 2.2em; height: 2.2em; padding: 0 calc(3 * var(--u)); margin: var(--u) var(--u) calc(2 * var(--u));
+  background: #fffaf0; color: #2a1d4d; font: inherit; line-height: 1; border: 0;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 #0a0618, 0 var(--u) 0 #0a0618,
+    calc(-1 * var(--u)) 0 0 #0a0618, var(--u) 0 0 #0a0618,
+    0 calc(2 * var(--u)) 0 #0a0618, inset 0 calc(-1 * var(--u)) 0 #d8c49a;
+}
+.key-pill { background: #3e3068; color: var(--ink); box-shadow:
+    0 calc(-1 * var(--u)) 0 #0a0618, 0 var(--u) 0 #0a0618,
+    calc(-1 * var(--u)) 0 0 #0a0618, var(--u) 0 0 #0a0618,
+    0 calc(2 * var(--u)) 0 #0a0618, inset 0 calc(-1 * var(--u)) 0 var(--panel-edge); }
+.key-ico { padding: 0; }
+.key-group, .key-run { display: inline-flex; flex-wrap: nowrap; align-items: center; white-space: pre; vertical-align: middle; }
+.px-ico { width: 1em; height: 1em; display: block; fill: currentColor; shape-rendering: crispEdges; }
+
+/* botões redondos do controle: "círculo" de pixel (octógono) */
+.pbtn { display: inline-flex; vertical-align: middle; margin: var(--u) calc(2 * var(--u)) calc(3 * var(--u)); }
+.pbtn i {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.2em; height: 2.2em;
+  font-style: normal; color: #fff; text-shadow: var(--u) var(--u) 0 #0005; background: var(--c, #5a4e7a);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+.pbtn-a { --c: #3fae4a; }
+.pbtn-b { --c: #e0453a; }
+.pbtn-x { --c: #3a78e0; }
+.pbtn-y { --c: #e8b020; }
+.pbtn-l, .pbtn-r { --c: #5a4e7a; }
+.pbtn-dpad i { clip-path: none; background: none; color: var(--soft); }
+.pbtn-dpad .px-ico { width: 2em; height: 2em; }
+.pbtn-dpad .hole { fill: var(--panel); }
+
+.tips { margin-top: calc(10 * var(--u)); padding: calc(4 * var(--u)) calc(8 * var(--u)); background: #ffffff0a; }
+.tips h2 { margin: 0 0 calc(2 * var(--u)); font-size: 1em; font-weight: normal; color: var(--gold); }
+.tips ul { margin: 0; padding-left: 1.5em; }
+
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(4 * var(--u)) calc(6 * var(--u)); margin-top: calc(10 * var(--u)); }
+.chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 var(--u); padding: 0 calc(4 * var(--u)); background: #ffffff0f; }
+.sheet .dev { margin: calc(4 * var(--u)) 0 0; text-align: center; color: #ff8a8a; }
+.sheet .close { margin: calc(8 * var(--u)) 0 0; text-align: center; color: var(--dim); }

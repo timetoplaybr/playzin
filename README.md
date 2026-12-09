@@ -147,7 +147,37 @@ npm run dev:launcher    # terminal 2 → http://localhost:5173 (repassa /ws, /ap
 Um cartucho é o **build do jogo** com um `playzin.json` na raiz (e, de preferência, uma capa).
 O pacote `playzin` (em `packages/cli`) cuida de tudo isso para qualquer jogo.
 
-### 1. Instalar no jogo (uma vez)
+### Jogo novo do zero: `playzin new`
+
+Para começar um jogo já no padrão dos jogos do Playzin (o mesmo do *Di & Bru e o Livro dos Finais
+Felizes*), com o Playzin compilado (`npm install && npm run build` aqui):
+
+```bash
+npm run novo-jogo -- ../meu-jogo --name "Meu Jogo" --players 1-2
+```
+
+Cria a pasta ao lado do Playzin, já com git (branch `main` e o primeiro commit) e `npm install`
+(`--no-git` e `--no-install` pulam esses passos; `--id` e `--author` mudam o que vai no `playzin.json`).
+O jogo nasce rodando, com uma partida de exemplo, e segue as mesmas decisões do Di & Bru:
+
+- **Phaser 4 + React + TypeScript + Vite**, resolução interna **480×270** em pixel art, fonte Press Start 2P
+  empacotada, `base: './'`;
+- **arte por manifesto** (`assets/manifest.ts`): cada imagem tem um placeholder desenhado em código e o PNG
+  final em `assets/art/` substitui sozinho; especificação no `ART_SPECS.md`;
+- **som sintetizado** (Web Audio, sem arquivos): o motor de música e os efeitos do Di & Bru;
+- **controles por jogador** (teclado + controle juntos, troca de controle P1/P2), entrada travada com o menu
+  rápido do console aberto;
+- **saves** com prefixo do jogo e validação (`createStore`), **conquistas** numa lista só que o build copia
+  para o `playzin.json`;
+- **pausa** pelo menu, pela janela de controles (H / LB, em HTML) e pelo menu rápido do console;
+- **SDK integrado**: `ready()`, VOLTAR AO CONSOLE, `unlockAchievement`, `onLauncherMessage`;
+- **modo dev** (`?dev`, e `?dev&cena=Play` abre direto numa cena), versão no canto da abertura e `release.sh`;
+- `README.md` e `CLAUDE.md` com a estrutura e as regras do padrão.
+
+O template fica em `packages/cli/template/` (marcadores `__ASSIM__` são trocados pelos dados do jogo).
+Uma melhoria que deve valer para os próximos jogos vai lá.
+
+### 1. Instalar num jogo que já existe (uma vez)
 
 Com o jogo numa pasta **ao lado** do Playzin (`.../playzin/` e `.../meu-jogo/`) e o Playzin já
 compilado (`npm install && npm run build` aqui):
@@ -641,7 +671,7 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 - [ ] Testar a bateria de verdade (BlueZ Battery1 e /sys/class/power_supply) no Raspberry Pi
 - [ ] Testar o desligar/reiniciar de verdade (logind + polkit) no Raspberry Pi
 - [x] Scripts de instalação do Pi (systemd + cage + Chromium + polkit)
-- [x] Comando `playzin` (init, build, check, insert, eject, pack) e SDK em `playzin/sdk`
+- [x] Comando `playzin` (new, init, build, check, insert, eject, pack) e SDK em `playzin/sdk`
 - [x] Pareamento Bluetooth pela tela do console (com pareamento automático e Bluetooth simulado)
 - [x] Tela Bluetooth em Configurações para fones, teclados e mouses (Controles fica só com controles)
 - [x] Volume e saída de som (Configurações e menu rápido), com som pelo Bluetooth (PipeWire)
