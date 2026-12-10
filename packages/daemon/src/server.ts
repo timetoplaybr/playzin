@@ -19,6 +19,7 @@ import { WifiError } from './wifi/types.js';
 import { BluetoothError } from './bluetooth/types.js';
 import { PowerError, type PowerController } from './power.js';
 import { ResetError, type FactoryReset } from './factory-reset.js';
+import { DisplayError, type DisplayController } from './display.js';
 import type { PhoneHub } from './phone/hub.js';
 import { UpdateError, type Updater } from './update/updater.js';
 import { BackupError, type BackupManager } from './backup.js';
@@ -42,6 +43,7 @@ export async function createServer(
   backgrounds: BackgroundStore,
   audio: AudioController,
   reset: FactoryReset,
+  display: DisplayController,
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: process.env.PLAYZIN_LOG_LEVEL ?? 'info' } });
 
@@ -243,6 +245,35 @@ export async function createServer(
       return audio.state();
     } catch (err) {
       return audioFail(reply, err);
+    }
+  });
+
+  // ---- Resolução da TV: trocar, confirmar (ou desfazer; sem confirmação, desfaz sozinha) ----
+  const displayFail = (reply: import('fastify').FastifyReply, err: unknown) =>
+    reply.code(err instanceof DisplayError ? err.status : 500).send({ error: (err as Error).message });
+  app.get('/api/display', async () => {
+    await display.refresh(); // a TV pode ter sido trocada
+    return display.state();
+  });
+  app.post<{ Body: { setting?: unknown } }>('/api/display', async (req, reply) => {
+    try {
+      return await display.choose(req.body?.setting);
+    } catch (err) {
+      return displayFail(reply, err);
+    }
+  });
+  app.post('/api/display/confirm', async (_req, reply) => {
+    try {
+      return display.confirm();
+    } catch (err) {
+      return displayFail(reply, err);
+    }
+  });
+  app.post('/api/display/revert', async (_req, reply) => {
+    try {
+      return await display.revert('user');
+    } catch (err) {
+      return displayFail(reply, err);
     }
   });
 
@@ -521,6 +552,8 @@ export async function createServer(
     send(socket, { type: 'phone-pairing', pairing: phone.pairing() });
     send(socket, { type: 'update', state: updater.getState() });
     void backup.getState().then((state) => send(socket, { type: 'backup', state }));
+    // A tela acabou de conectar: o cage já está de pé, dá para perguntar a ele sobre a TV.
+    void display.refresh().then(() => send(socket, { type: 'display', state: display.state() }));
     socket.on('message', (data) => {
       let msg: ClientMessage;
       try {
@@ -577,6 +610,8 @@ export async function createServer(
   phone.on('left', (pad) => broadcast({ type: 'phone-left', pad }));
   phone.on('input', (id, b, x, y) => broadcast({ type: 'phone-input', id, b, x, y }));
   power.on('error', (message) => broadcast({ type: 'power-error', message }));
+  display.on('state', (state) => broadcast({ type: 'display', state }));
+  display.on('reverted', (reason) => broadcast({ type: 'display-reverted', reason }));
   reset.on('started', (simulated) => broadcast({ type: 'factory-reset', simulated }));
   reset.on('error', (message) => broadcast({ type: 'factory-reset-error', message }));
 

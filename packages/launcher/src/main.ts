@@ -192,6 +192,12 @@ connection.onMessage((msg) => {
     case 'audio':
       store.update({ audio: audio.receive(msg.state) });
       break;
+    case 'display':
+      store.update({ display: msg.state });
+      break;
+    case 'display-reverted':
+      if (msg.reason === 'timeout') home.notify('A resolução anterior voltou (ninguém confirmou a nova)');
+      break;
     case 'audio-switched': {
       // Fone conectou (o som foi para ele) ou desconectou (voltou para a TV): avisa onde estiver.
       const text =

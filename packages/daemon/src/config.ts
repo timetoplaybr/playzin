@@ -12,6 +12,7 @@ export type BluetoothMode = 'auto' | 'bluez' | 'mock' | 'none';
 export type WifiMode = 'auto' | 'networkmanager' | 'mock' | 'none';
 export type PowerMode = 'auto' | 'logind' | 'mock' | 'none';
 export type AudioMode = 'auto' | 'pipewire' | 'mock' | 'none';
+export type DisplayMode = 'auto' | 'wlr-randr' | 'mock' | 'none';
 
 export interface DaemonConfig {
   host: string;
@@ -47,6 +48,13 @@ export interface DaemonConfig {
    * fora do systemd (o PC de quem desenvolve) e nenhum no console.
    */
   audio: AudioMode;
+  /**
+   * Resolução da TV. auto = wlr-randr se estiver instalado; sem ele, simulado fora do systemd (o PC
+   * de quem desenvolve) e nenhum no console.
+   */
+  display: DisplayMode;
+  /** A resolução escolhida (o kiosk.sh lê no boot; sem o arquivo, a máxima da TV). */
+  displayFile: string;
   /** Celular como controle: porta aberta para a rede de casa (só a página do controle). */
   phone: { enabled: boolean; host: string; port: number };
   /** Atualização do sistema pelo Wi-Fi (GitHub Releases, com assinatura). */
@@ -115,6 +123,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, argv: string[] 
     wifi: parseWifi(arg(argv, 'wifi') ?? env.PLAYZIN_WIFI ?? 'auto'),
     power: parsePower(arg(argv, 'power') ?? env.PLAYZIN_POWER ?? 'auto'),
     audio: parseAudio(arg(argv, 'audio') ?? env.PLAYZIN_AUDIO ?? 'auto'),
+    display: parseDisplay(arg(argv, 'display') ?? env.PLAYZIN_DISPLAY ?? 'auto'),
+    // No Pi: /var/lib/playzin/display-mode (o mesmo caminho que o kiosk.sh lê).
+    displayFile: path.resolve(env.PLAYZIN_DISPLAY_FILE ?? path.join(path.dirname(savesDir), 'display-mode')),
     update: {
       mode: parseUpdateMode(arg(argv, 'update') ?? env.PLAYZIN_UPDATE ?? 'auto'),
       url: env.PLAYZIN_UPDATE_URL ?? DEFAULT_UPDATE_URL,
@@ -155,6 +166,13 @@ function parseAudio(value: string): AudioMode {
     throw new Error(`Som inválido: "${value}" (use auto, pipewire, mock ou none)`);
   }
   return value as AudioMode;
+}
+
+function parseDisplay(value: string): DisplayMode {
+  if (!['auto', 'wlr-randr', 'mock', 'none'].includes(value)) {
+    throw new Error(`Tela inválida: "${value}" (use auto, wlr-randr, mock ou none)`);
+  }
+  return value as DisplayMode;
 }
 
 /** O latest.json da versão mais nova publicada no GitHub Releases do projeto. */

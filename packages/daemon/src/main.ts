@@ -17,6 +17,7 @@ import { Updater } from './update/updater.js';
 import { BackupManager } from './backup.js';
 import { BackgroundStore } from './background-store.js';
 import { FactoryReset } from './factory-reset.js';
+import { DisplayController, MockDisplayBackend, WlrRandrBackend, type DisplayBackend } from './display.js';
 import { REPO_ROOT } from './config.js';
 import { ProfileStore } from './profile-store.js';
 import { SaveStore } from './save-store.js';
@@ -104,6 +105,20 @@ async function main(): Promise<void> {
   // O simulado cria saídas para os fones pareados; o PipeWire olha o som de novo quando o Bluetooth muda.
   bluetooth.on('state', (state) => audio.bluetoothChanged(state.devices));
 
+  // Resolução da TV: wlr-randr no Pi (falando com o cage); uma TV 4K simulada no PC de quem desenvolve.
+  let displayBackend: DisplayBackend | null = null;
+  if (config.display === 'mock') displayBackend = new MockDisplayBackend();
+  else if (config.display === 'wlr-randr' || (config.display === 'auto' && WlrRandrBackend.isAvailable())) displayBackend = new WlrRandrBackend();
+  else if (config.display === 'auto' && !underSystemd) displayBackend = new MockDisplayBackend();
+  const display = new DisplayController(
+    displayBackend,
+    config.displayFile,
+    { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+    config.display === 'none'
+      ? 'Troca de resolução desligada.'
+      : 'Falta o wlr-randr (o programa que troca a resolução). Ele é instalado pela atualização do sistema.',
+  );
+
   // Versão do sistema: a do package.json da pasta que está rodando (a do pacote instalado).
   const version = (JSON.parse(fs.readFileSync(`${REPO_ROOT}/package.json`, 'utf8')) as { version?: string }).version ?? '0.0.0';
   const trialMs = Number(process.env.PLAYZIN_UPDATE_TRIAL_MS) || undefined; // só para testes
@@ -141,13 +156,13 @@ async function main(): Promise<void> {
       unitFile: process.env.PLAYZIN_RESET_UNIT_FILE ?? '/etc/systemd/system/playzin-reset.service',
       systemctl: process.env.PLAYZIN_SYSTEMCTL ? (JSON.parse(process.env.PLAYZIN_SYSTEMCTL) as string[]) : ['systemctl'],
       underSystemd,
-      local: { dirs: [config.savesDir, config.screenshotsDir, config.backgroundsDir], files: [config.profilesFile] },
+      local: { dirs: [config.savesDir, config.screenshotsDir, config.backgroundsDir], files: [config.profilesFile, config.displayFile] },
     },
     { stores: [profiles, playtime, achievements, screenshots], bluetooth, wifi },
     { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
   );
 
-  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio, reset);
+  const app = await createServer(config, manager, saves, profiles, playtime, achievements, bluetooth, wifi, power, screenshots, phone, updater, backup, backgrounds, audio, reset, display);
 
   const sources: CartridgeSource[] = [];
   const wantUdisks = config.sourceMode === 'udisks' || (config.sourceMode === 'auto' && hasUdisks);
@@ -227,6 +242,7 @@ async function main(): Promise<void> {
   app.log.info(`bluetooth: ${backend ? (backend.name === 'mock' ? 'simulado' : 'BlueZ') : 'indisponível'}`);
   app.log.info(`wi-fi: ${wifiBackend ? (wifiBackend.name === 'mock' ? 'simulado' : 'NetworkManager') : 'indisponível'}`);
   app.log.info(`som: ${audioBackend ? (audioBackend.name === 'mock' ? 'simulado' : 'PipeWire') : 'indisponível'}`);
+  app.log.info(`resolução: ${displayBackend ? (displayBackend.name === 'mock' ? 'simulada' : 'wlr-randr') : 'indisponível'}`);
   app.log.info(`desligar: ${powerBackend ? (powerBackend.name === 'mock' ? 'simulado' : 'logind') : 'indisponível'}`);
   app.log.info(`atualização pelo Wi-Fi: ${updater.getState().supported ? config.update.url : (updater.getState().problem ?? 'desligada')}`);
   if (config.sourceMode !== 'udisks') {
@@ -240,6 +256,7 @@ async function main(): Promise<void> {
     await bluetooth.stop();
     await wifi.stop();
     await audio.stop();
+    display.stop();
     await phone.stop();
     updater.stop();
     await app.close();

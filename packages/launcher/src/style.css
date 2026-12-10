@@ -2954,6 +2954,35 @@ svg {
   transform: scaleX(-1);
 }
 
+/* ---------- resolução da tela ---------- */
+
+.setting-choice button.res-btn,
+.setting-help .res-btn {
+  width: auto;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 15px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.setting-help .res-btn {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 8px;
+  background: var(--line);
+  color: var(--text);
+}
+
+.setting-row.resolution-confirm {
+  background: color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.2));
+}
+
+.res-countdown {
+  color: var(--accent-2);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- som: volume e saída ---------- */
 
 .volume-bar {

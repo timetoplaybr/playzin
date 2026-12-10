@@ -91,6 +91,22 @@ no jogo.
 - **Jogando**, ele espera pelo menos 15 minutos (cenas sem controle, textos longos) e **pausa o
   jogo** enquanto está na tela, como o menu rápido. Ao acordar, o jogo continua.
 
+### Resolução da tela
+
+Por padrão, o console usa a **resolução máxima da TV**, como sempre. Numa TV 4K isso é muito pixel
+para o Raspberry Pi desenhar e os jogos ficam mais lentos. Em **Configurações → Resolução da tela**
+dá para escolher uma menor (a TV amplia a imagem para a tela toda):
+
+- **← →** escolhe entre **Automática** (a máxima da TV) e as resoluções menores que **a TV
+  conectada aceita**: 4K, 1440p, 1080p, 900p e 720p. Nunca aparece uma maior do que a TV aguenta.
+- **A** aplica. A TV pisca e mostra a resolução nova perguntando **Manter esta resolução?**:
+  **A** mantém, **B** desfaz. Sem resposta em 15 segundos (a TV ficou sem imagem, por exemplo), a
+  anterior volta sozinha.
+- A escolha fica guardada e vale a cada vez que o console liga. Ligado em outra TV que não aceita
+  essa resolução, o console usa a máxima dela. O padrão de fábrica volta para Automática.
+
+No Pi, quem troca é o `wlr-randr` (instalado pela atualização do sistema), falando com o cage.
+
 ### O menu rápido
 
 Durante o jogo, o botão Xbox/PS (ou View + Menu, ou Esc segurados por 1 s) abre um menu por
@@ -644,6 +660,8 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 | `PLAYZIN_UPDATE_URL` | GitHub Releases do projeto | Onde está o `latest.json` das versões |
 | `PLAYZIN_INSTALL_ROOT` | `/opt/playzin` | Pasta com `releases/` e o link `current` |
 | `PLAYZIN_AUDIO` | `auto` (Pi: `pipewire`) | Volume e saída de som: `auto` (PipeWire se estiver instalado; senão simulado fora do systemd), `pipewire`, `mock` ou `none`. Também `--audio=mock` |
+| `PLAYZIN_DISPLAY` | `auto` | Resolução da TV: `auto` (wlr-randr se estiver instalado; senão uma TV 4K simulada fora do systemd), `wlr-randr`, `mock` ou `none`. Também `--display=mock` |
+| `PLAYZIN_DISPLAY_FILE` | `display-mode` ao lado da pasta de saves | Resolução escolhida (o `kiosk.sh` lê no boot; sem o arquivo, a máxima) |
 | `PLAYZIN_POWER` | `auto` (Pi: `logind`) | Desligar/reiniciar pela tela: `auto` (logind só rodando como serviço do systemd; senão simulado), `logind`, `mock` ou `none`. Também `--power=mock` |
 | `PLAYZIN_SAVES_DIR` | `.playzin-data/saves` (Pi: `/var/lib/playzin/saves`) | Onde ficam os saves dos jogos |
 | `PLAYZIN_PROFILES_FILE` | `profiles.json` ao lado da pasta de saves | Lista de perfis do console |
@@ -659,6 +677,8 @@ nada do que muda no sistema sobrevive a um reboot, **e isso inclui os saves dos 
 - [x] Ordem dos jogadores (cada um aperta A no seu controle) e bateria dos controles, com aviso de bateria fraca
 - [x] Conquistas por perfil (`achievements` no playzin.json + `unlockAchievement()` do SDK)
 - [x] Protetor de tela (no menu e jogando, com o tempo escolhido em Configurações)
+- [x] Resolução da tela escolhida em Configurações (padrão: a máxima da TV; com confirmação e volta automática)
+- [ ] Testar a troca de resolução no Raspberry Pi com a TV 4K (wlr-randr + cage)
 - [x] Celular como controle (QR code na TV, até 4, em todos os jogos)
 - [x] Página de detalhes do jogo (dados do cartucho, números do perfil, conquistas, capturas)
 - [x] Atualização do sistema pelo Wi-Fi (GitHub Actions + Releases, assinada, com confirmação na TV e volta automática)

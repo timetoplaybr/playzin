@@ -189,6 +189,50 @@ export interface AudioState {
 /** Volume muda de 5 em 5 (setas em Configurações e no menu rápido). */
 export const VOLUME_STEP = 5;
 
+/**
+ * Resoluções que Configurações oferece, da maior para a menor. Só aparecem as que a TV conectada
+ * aceita e que são menores que a resolução máxima dela (a "Automática").
+ */
+export const DISPLAY_PRESETS = [
+  { width: 3840, height: 2160, label: '4K' },
+  { width: 2560, height: 1440, label: '1440p' },
+  { width: 1920, height: 1080, label: '1080p Full HD' },
+  { width: 1600, height: 900, label: '900p' },
+  { width: 1280, height: 720, label: '720p HD' },
+] as const;
+
+/** Uma resolução que dá para escolher ("1920x1080"). */
+export interface DisplayResolution {
+  id: string;
+  width: number;
+  height: number;
+  /** "1080p Full HD". */
+  label: string;
+}
+
+export interface DisplayState {
+  /** O console consegue trocar a resolução? (No Pi, precisa do wlr-randr; no PC, só o simulado.) */
+  available: boolean;
+  backend: 'wlr-randr' | 'mock' | 'none';
+  /** Saída de vídeo em uso ("HDMI-A-1"). */
+  output: string | null;
+  /** A maior resolução da TV: a que "Automática" usa (o padrão). */
+  native: { width: number; height: number } | null;
+  /** O que a TV está mostrando agora. */
+  current: { width: number; height: number; refresh: number } | null;
+  /** "auto" (a máxima da TV) ou o id de uma das opções. */
+  setting: string;
+  /** Resoluções menores que a máxima que esta TV aceita, da maior para a menor. */
+  options: DisplayResolution[];
+  /** Resolução trocada esperando confirmação: sem ela, a anterior volta sozinha em expiresAt. */
+  pending: { setting: string; expiresAt: number } | null;
+  /** Por que não dá para trocar a resolução agora (para mostrar em Configurações). */
+  problem?: string;
+}
+
+/** Tempo para confirmar a resolução nova antes de a anterior voltar sozinha (TV sem imagem, por exemplo). */
+export const DISPLAY_CONFIRM_MS = 15_000;
+
 export interface WifiNetwork {
   ssid: string;
   /** Força do sinal, 0–100. */
@@ -416,6 +460,9 @@ export type ServerMessage =
   | { type: 'audio'; state: AudioState }
   /** O som trocou de saída sozinho: um fone conectou (vai para ele) ou desconectou (volta para a TV). */
   | { type: 'audio-switched'; output: AudioOutput; reason: 'connected' | 'disconnected'; from?: string }
+  | { type: 'display'; state: DisplayState }
+  /** A resolução nova não foi confirmada a tempo (ou alguém desfez): a anterior voltou. */
+  | { type: 'display-reverted'; reason: 'timeout' | 'user' }
   | { type: 'wifi'; state: WifiState }
   | { type: 'wifi-connected'; ssid: string }
   | { type: 'wifi-error'; message: string; ssid?: string; wrongPassword?: boolean }

@@ -49,10 +49,11 @@ step "Pacotes do sistema (cage, Chromium, UDisks2, Bluetooth, PipeWire)"
 # Som: PipeWire toca na TV (HDMI), na saída P2 e nos fones Bluetooth (libspa-0.2-bluetooth);
 # pipewire-pulse é por onde o Chromium toca; wpctl (do wireplumber) muda volume e saída;
 # rtkit dá prioridade de tempo real ao som (sem ela, o som trava quando a tela pesa).
+# wlr-randr troca a resolução da TV (Configurações → Resolução da tela) falando com o cage.
 # Pacote novo nesta lista: os consoles instalam sozinhos na próxima atualização pelo Wi-Fi.
 PACKAGES=(
   cage curl ca-certificates rsync udisks2 bluez network-manager fonts-dejavu-core
-  pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth rtkit
+  pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth rtkit wlr-randr
 )
 installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 MISSING=()

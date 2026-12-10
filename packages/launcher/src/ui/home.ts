@@ -1,5 +1,5 @@
 import { ACTIONS, getConnectedGamepads, PlayerInput, type Action } from '@playzin/sdk';
-import type { AudioOutput, BluetoothDevice, CartridgeInfo, PlaytimeSummary, PowerAction, Profile, SaveSummary } from '@playzin/shared';
+import type { AudioOutput, BluetoothDevice, CartridgeInfo, DisplayState, PlaytimeSummary, PowerAction, Profile, SaveSummary } from '@playzin/shared';
 import type { Library, LibraryEntry } from '../library';
 import type { ConsoleState, ConsoleStore } from '../store';
 import { volumeBar, type AudioControl } from '../audio';
@@ -110,7 +110,7 @@ const IDLE_AFTER_MS = 10_000;
 const IDLE_POLL_MS = 50;
 
 /** Linhas de Configurações, na ordem da tela. Bluetooth, atualização e backup abrem um painel próprio. */
-const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'bluetooth', 'update', 'backup', 'reset'] as const;
+const SETTINGS_ROWS = ['volume', 'output', 'screensaver', 'resolution', 'bluetooth', 'update', 'backup', 'reset'] as const;
 type SettingsRow = (typeof SETTINGS_ROWS)[number];
 type SettingsPanel = 'bluetooth' | 'update' | 'backup' | 'reset';
 /**
@@ -160,6 +160,12 @@ export class HomeUI {
   private readonly backupPanel: BackupPanel;
   /** Linha selecionada em Configurações (índice em SETTINGS_ROWS). */
   private settingsRow = 0;
+  /** Resolução escolhida com ←/→ e ainda não aplicada (null = a que está valendo). */
+  private displayChoice: string | null = null;
+  /** Pedido de resolução indo para o daemon (a TV leva alguns segundos para trocar de modo). */
+  private displayBusy = false;
+  /** Contagem regressiva de "Manter esta resolução?". */
+  private displayTimer: number | undefined;
   /** Ao fechar o álbum aberto pela página do jogo, volta para ela. */
   private returnToGame: string | null = null;
   private readonly powerPanel: PowerPanel;
@@ -643,6 +649,7 @@ export class HomeUI {
     // Volume/saída em Configurações; na tela Bluetooth, qual fone está tocando o som.
     if (state.audio !== prev.audio && (this.panel === 'settings' || this.panel === 'bluetooth')) this.renderPanel();
     if (state.power !== prev.power && this.panel === 'power') this.renderPanel();
+    if (state.display !== prev.display) this.onDisplay(state.display, prev.display);
 
     if (state.notice && state.notice !== prev.notice) this.showToast(state.notice.text, state.notice.kind);
   }
@@ -945,6 +952,10 @@ export class HomeUI {
     this.el.panel.classList.toggle('album', panel === 'captures');
     this.el.panel.classList.toggle('trophies', panel === 'trophies');
     this.el.panel.classList.toggle('game-page', panel === 'game');
+    if (panel === 'settings') {
+      this.displayChoice = null;
+      void this.refreshDisplay();
+    }
     if (panel === 'saves') {
       this.saves = null;
       this.saveIndex = 0;
@@ -1106,6 +1117,7 @@ export class HomeUI {
               : 'Sem ninguém mexer nesse tempo, a tela escurece e mostra só o relógio. Jogando, espera pelo menos 15 minutos.'
           }</span>
         </div>
+        ${this.renderResolutionRow()}
         <div class="setting-row${this.isSettingsRow('bluetooth') ? ' selected' : ''}">
           <span class="setting-name">Bluetooth</span>
           <span class="setting-choice"><b>${bluetoothSummary(this.store.get().bluetooth)}</b></span>
@@ -1151,6 +1163,11 @@ export class HomeUI {
         'vol-up': () => this.changeVolume(1),
         'out-prev': () => this.changeOutput(-1),
         'out-next': () => this.changeOutput(1),
+        'res-prev': () => this.changeResolution(-1),
+        'res-next': () => this.changeResolution(1),
+        'res-apply': () => void this.applyResolution(),
+        'res-keep': () => void this.confirmResolution(),
+        'res-undo': () => void this.revertResolution(),
       };
       this.el.panel.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => {
         b.addEventListener('click', () => clicks[b.dataset.act!]?.());
@@ -1217,7 +1234,9 @@ export class HomeUI {
       const row = SETTINGS_ROWS[this.settingsRow];
       const ready = this.actions.audio.ready;
       html =
-        row === 'volume'
+        row === 'resolution'
+          ? this.resolutionHints(hint)
+          : row === 'volume'
           ? (ready ? hint('↔', 'Volume') : '') + hint('B', 'Voltar')
           : row === 'output'
             ? (ready && (this.store.get().audio?.outputs.length ?? 0) > 1 ? hint('↔', 'Trocar a saída') : '') + hint('B', 'Voltar')
@@ -1312,6 +1331,173 @@ export class HomeUI {
     if (this.actions.audio.cycleOutput(direction)) {
       this.sounds.move();
       this.renderPanel();
+    }
+  }
+
+  // ---------------------------------------------------------------- resolução da tela
+
+  /** "auto" primeiro (a máxima, o padrão), depois as menores que a TV aceita. */
+  private resolutionChoices(display: DisplayState): string[] {
+    return ['auto', ...display.options.map((o) => o.id)];
+  }
+
+  private resolutionLabel(display: DisplayState, id: string): string {
+    if (id === 'auto') return display.native ? `Automática (${display.native.width}×${display.native.height})` : 'Automática';
+    const option = display.options.find((o) => o.id === id);
+    return option ? `${option.label} (${option.width}×${option.height})` : id.replace('x', '×');
+  }
+
+  private renderResolutionRow(): string {
+    const display = this.store.get().display;
+    const sel = this.isSettingsRow('resolution') ? ' selected' : '';
+    if (!display?.available) {
+      return `
+        <div class="setting-row${sel}">
+          <span class="setting-name">Resolução da tela</span>
+          <span class="setting-choice"><b>${display ? 'Indisponível' : '…'}</b></span>
+          <span class="setting-help">${escapeHtml(display?.problem ?? 'Carregando…')}</span>
+        </div>`;
+    }
+    if (display.pending) {
+      const seconds = Math.max(0, Math.ceil((display.pending.expiresAt - Date.now()) / 1000));
+      return `
+        <div class="setting-row resolution-confirm${sel}">
+          <span class="setting-name">Manter esta resolução?</span>
+          <span class="setting-choice">
+            <b>${escapeHtml(this.resolutionLabel(display, display.pending.setting))}</b>
+          </span>
+          <span class="setting-help">
+            A anterior volta sozinha em <b class="res-countdown">${seconds} s</b>.
+            <button class="res-btn" data-act="res-keep">Manter</button>
+            <button class="res-btn" data-act="res-undo">Desfazer</button>
+          </span>
+        </div>`;
+    }
+    const choices = this.resolutionChoices(display);
+    const shown = this.displayChoice ?? display.setting;
+    const index = choices.indexOf(shown);
+    const changed = this.displayChoice !== null && this.displayChoice !== display.setting;
+    const help = this.displayBusy
+      ? 'Trocando a resolução… a TV pode piscar por alguns segundos.'
+      : changed
+        ? 'Aperte A para usar esta resolução. Se a TV ficar sem imagem, a anterior volta sozinha em 15 segundos.'
+        : choices.length === 1
+          ? 'Esta TV não aceita uma resolução menor que esta.'
+          : 'Uma resolução menor deixa os jogos mais leves numa TV 4K. A TV amplia a imagem para a tela toda.';
+    return `
+      <div class="setting-row${sel}">
+        <span class="setting-name">Resolução da tela</span>
+        <span class="setting-choice">
+          ${index > 0 ? `<button class="sc-prev" data-act="res-prev" title="Maior">${icons.chevronLeft}</button>` : ''}
+          <b>${escapeHtml(this.resolutionLabel(display, shown))}</b>
+          ${index < choices.length - 1 ? `<button class="sc-next" data-act="res-next" title="Menor">${icons.chevronLeft}</button>` : ''}
+          ${changed ? '<button class="res-btn" data-act="res-apply">Aplicar</button>' : ''}
+        </span>
+        <span class="setting-help">${help}</span>
+      </div>`;
+  }
+
+  private resolutionHints(hint: (glyph: string, label: string) => string): string {
+    const display = this.store.get().display;
+    if (display?.pending) return hint('A', 'Manter') + hint('B', 'Desfazer');
+    if (!display?.available || this.displayBusy) return hint('B', 'Voltar');
+    const changed = this.displayChoice !== null && this.displayChoice !== display.setting;
+    return (display.options.length > 0 ? hint('↔', 'Resolução') : '') + (changed ? hint('A', 'Aplicar') : '') + hint('B', 'Voltar');
+  }
+
+  /** ←/→: só escolhe (a TV não pisca a cada aperto); A aplica. */
+  private changeResolution(direction: -1 | 1): void {
+    const display = this.store.get().display;
+    if (!display?.available || display.pending || this.displayBusy) return;
+    const choices = this.resolutionChoices(display);
+    const current = choices.indexOf(this.displayChoice ?? display.setting);
+    const next = clamp(current + direction, 0, choices.length - 1);
+    if (next === current) return;
+    this.displayChoice = choices[next] === display.setting ? null : choices[next]!;
+    this.sounds.move();
+    this.renderPanel();
+    this.renderHints();
+  }
+
+  private async applyResolution(): Promise<void> {
+    const setting = this.displayChoice;
+    if (setting === null || this.displayBusy) return;
+    this.displayBusy = true;
+    this.sounds.select();
+    this.renderPanel();
+    this.renderHints();
+    try {
+      const state = await this.postDisplay('', { setting });
+      this.displayChoice = null;
+      this.store.update({ display: state });
+    } catch (err) {
+      this.showToast((err as Error).message, 'error');
+    } finally {
+      this.displayBusy = false;
+      if (this.panel === 'settings') this.renderPanel();
+      this.renderHints();
+    }
+  }
+
+  private async confirmResolution(): Promise<void> {
+    try {
+      this.store.update({ display: await this.postDisplay('/confirm') });
+      this.sounds.select();
+      this.showToast('Resolução da tela trocada');
+    } catch (err) {
+      this.showToast((err as Error).message, 'error');
+    }
+  }
+
+  private async revertResolution(): Promise<void> {
+    try {
+      this.store.update({ display: await this.postDisplay('/revert') });
+      this.sounds.back();
+    } catch (err) {
+      this.showToast((err as Error).message, 'error');
+    }
+  }
+
+  private async postDisplay(route: string, body: object = {}): Promise<DisplayState> {
+    const res = await fetch(`/api/display${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => ({}))) as DisplayState & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? 'Não foi possível trocar a resolução');
+    return json;
+  }
+
+  /** Configurações abriu: a TV pode ter sido trocada desde o boot. */
+  private async refreshDisplay(): Promise<void> {
+    try {
+      const res = await fetch('/api/display', { cache: 'no-store' });
+      if (res.ok) this.store.update({ display: (await res.json()) as DisplayState });
+    } catch {
+      /* sem o daemon: a linha mostra o último estado */
+    }
+  }
+
+  private onDisplay(display: DisplayState | null, prev: DisplayState | null): void {
+    // A escolha com ←/→ não existe mais nesta TV.
+    if (this.displayChoice && display && !this.resolutionChoices(display).includes(this.displayChoice)) this.displayChoice = null;
+    if (display?.pending && !prev?.pending) {
+      // A TV acabou de trocar: vai para a linha da resolução e conta o tempo para confirmar.
+      this.settingsRow = SETTINGS_ROWS.indexOf('resolution');
+      window.clearInterval(this.displayTimer);
+      this.displayTimer = window.setInterval(() => {
+        if (this.panel === 'settings') {
+          const el = this.el.panel.querySelector('.res-countdown');
+          const pending = this.store.get().display?.pending;
+          if (el && pending) el.textContent = `${Math.max(0, Math.ceil((pending.expiresAt - Date.now()) / 1000))} s`;
+        }
+      }, 250);
+    }
+    if (!display?.pending) window.clearInterval(this.displayTimer);
+    if (this.panel === 'settings') {
+      this.renderPanel();
+      this.renderHints();
     }
   }
 
@@ -1509,6 +1695,12 @@ export class HomeUI {
       return;
     }
     if (this.panel === 'settings') {
+      // "Manter esta resolução?": só A (manter) e B (desfazer) até responder ou o tempo acabar.
+      if (this.store.get().display?.pending) {
+        if (this.input.justPressed('confirm')) void this.confirmResolution();
+        else if (this.input.justPressed('back')) void this.revertResolution();
+        return;
+      }
       if (this.input.justPressed('back')) return this.closePanel();
       for (const [action, dy] of [['up', -1], ['down', 1]] as const) {
         if (!this.repeatPressed(action)) continue;
@@ -1522,6 +1714,12 @@ export class HomeUI {
       }
       const row = SETTINGS_ROWS[this.settingsRow];
       if (opensPanel(row) && this.input.justPressed('confirm')) return this.openFromSettings(row);
+      if (row === 'resolution' && this.input.justPressed('left')) this.changeResolution(-1);
+      if (row === 'resolution' && this.input.justPressed('right')) this.changeResolution(1);
+      if (row === 'resolution' && this.input.justPressed('confirm')) {
+        if (this.displayChoice !== null) return void this.applyResolution();
+        return this.closePanel();
+      }
       if (this.input.justPressed('confirm')) return this.closePanel();
       if (row === 'volume' && this.repeatPressed('left')) this.changeVolume(-1);
       if (row === 'volume' && this.repeatPressed('right')) this.changeVolume(1);

@@ -20,6 +20,30 @@ else
   START_URL="$URL"
 fi
 
+# Resolução escolhida em Configurações → Resolução da tela (o daemon guarda "1920x1080@60.000000").
+# Sem o arquivo, fica a do cage: a máxima da TV (o padrão). Só aplica um modo que a TV conectada
+# informa aceitar: com outra TV, que não tenha essa resolução, fica na máxima. Nada aqui impede a
+# tela de abrir: qualquer falha só deixa a resolução como estava.
+apply_saved_resolution() {
+  local file="${PLAYZIN_DISPLAY_FILE:-/var/lib/playzin/display-mode}"
+  [[ -r "$file" ]] && command -v wlr-randr >/dev/null || return 0
+  local want
+  want="$(head -c 64 "$file" | tr -d '[:space:]')"
+  [[ "$want" =~ ^([0-9]+x[0-9]+)@([0-9.]+)$ ]] || return 0
+  local size="${BASH_REMATCH[1]}" hz="${BASH_REMATCH[2]}" found
+  # Saída e taxa (como a TV escreve) do modo desse tamanho com a taxa mais perto da guardada.
+  found="$(timeout 5 wlr-randr 2>/dev/null | awk -v size="$size" -v hz="$hz" '
+    /^[^ \t]/ { name = $1 }
+    $1 == size && $2 == "px," {
+      d = $3 - hz; if (d < 0) d = -d
+      if (best == "" || d < bestd) { best = name " " $3; bestd = d }
+    }
+    END { if (best != "") print best }')" || return 0
+  [[ -n "$found" ]] || return 0
+  timeout 5 wlr-randr --output "${found%% *}" --mode "${size}@${found##* }Hz" || true
+}
+apply_saved_resolution || true
+
 CHROMIUM="$(command -v chromium || command -v chromium-browser)"
 
 # O cage roda com uma seta invisível (XCURSOR_PATH, no playzin-kiosk.service): sem mouse, a seta
