@@ -18,7 +18,8 @@ Um console caseiro: um Raspberry Pi ligado na TV que roda jogos HTML/JS a partir
 | `packages/daemon` | O "kernel": servidor Fastify, WebSocket e detecção de cartuchos |
 | `packages/launcher` | A tela inicial do console (HTML/CSS/TS): fileira de jogos, ícones de sistema, sons |
 | `packages/sdk` | Lib que os jogos importam: input unificado, saves, `ready()`, `exitToMenu()` |
-| `packages/cli` | Pacote **`playzin`**: o comando que prepara/valida/grava cartuchos + o SDK (`playzin/sdk`) |
+| `packages/som` | O som das músicas dos jogos: formato das músicas, sintetizador, export e tocador de arquivos |
+| `packages/cli` | Pacote **`playzin`**: o comando que prepara/valida/grava cartuchos + o SDK (`playzin/sdk`) e o som (`playzin/som`) |
 | `cartridges/hello-playzin` | Cartucho de exemplo |
 | `scripts/pi` | Setup do Raspberry Pi (systemd, cage, Chromium, polkit) |
 | `dev-slot/` | "Slot de cartucho" de mentira para desenvolver sem pendrive |
@@ -215,6 +216,7 @@ npm run cartucho                                 # compila, confere e insere no 
 npm run cartucho:pendrive -- /Volumes/PENDRIVE   # compila, confere, limpa o pendrive e grava (Windows: E:\)
 npx playzin check                                # só confere o último build
 npx playzin eject                                # tira o jogo do console de desenvolvimento
+npx playzin musicas                              # gera os arquivos das músicas (veja Músicas, abaixo)
 npx playzin help
 ```
 
@@ -222,7 +224,8 @@ A cada build, o comando:
 - copia a versão do `package.json` para o `playzin.json` (a do `package.json` vale);
 - confere o manifesto, o arquivo de entrada e a capa (quadrada, até 400 KB);
 - recusa caminhos absolutos no HTML (o jogo roda em `/cart/<slot>/`, então no Vite use `base: './'`);
-- avisa se o jogo carrega coisas da internet (o console pode estar sem rede).
+- avisa se o jogo carrega coisas da internet (o console pode estar sem rede);
+- avisa se as músicas mudaram depois do último `playzin musicas`.
 
 No `pack`, o pendrive é limpo antes de gravar, mas só se estiver vazio ou já for um cartucho
 Playzin. Com outros arquivos, o comando para e lista o que encontrou (use `--force` para apagar
@@ -321,6 +324,58 @@ Com o menu rápido aberto, o `PlayerInput` não registra nada (e o botão usado 
 vaza para o jogo); `isPausedByLauncher()` diz se o menu está aberto agora.
 Conquistas: `unlockAchievement(id)` e `isAchievementUnlocked(id)` (veja [Conquistas](#conquistas)).
 O `mozin-e-mozinzin-the-game` é um exemplo completo de jogo integrado.
+
+### Músicas: `playzin/som` e `playzin musicas`
+
+Sintetizar música ao vivo no navegador pesa no Raspberry Pi (o som picota). Por isso as músicas dos jogos são
+**escritas como dados** e **tocadas como arquivos**:
+
+1. **A música** é um arquivo `.ts` no jogo (padrão: `src/game/audio/songs/`, uma por arquivo), com acordes e melodia
+   por compasso, estilo (`rock`, `waltz`, `swing`, `cyber`…) e instrumento da melodia:
+
+   ```ts
+   import type { SongDef } from 'playzin/som';
+
+   export const TEMA: SongDef = {
+     id: 'tema', title: 'TEMA', bpm: 120, beats: 4, style: 'rock', lead: 'guitar', intro: 2, loop: true,
+     sections: { A: { chords: 'Am F C G', melody: 'A4:1 C5:1 E5:2 | F5:2 E5:2 | G5:4 | E5:4' } },
+     form: ['A', 'A'],
+     variants: [1.25], // opcional: versões em outro andamento (mesmo tom), para `setTempo`
+   };
+   ```
+
+2. **O export** — `npx playzin musicas` (no jogo, como script: `"musicas": "playzin musicas"`) — lê todas as músicas
+   da pasta, gera cada uma com o sintetizador num Chrome/Edge/Chromium **sem janela** (o mesmo motor de áudio do
+   console) e grava `public/musicas/<id>.ogg` (Ogg Opus, mono, 64 kbit/s; variantes em `<id>@1.25.ogg`) e o manifesto
+   `public/musicas/musicas.json` (por música: arquivo, bpm, tempos por compasso, introdução, trecho que repete em
+   amostras e segundos, taxa, duração, volume, variantes). Só refaz o que mudou: cada música tem uma impressão
+   digital, e o manifesto guarda a versão do sintetizador (mexeu num instrumento, refaz tudo). Opções: `--todas`
+   (refaz tudo), `--conferir` (só confere; erro se estiver velho), `--pasta <pasta>` (ou
+   `"playzin": { "musicas": "<pasta>" }` no `package.json`), `--kbps <n>`, `--navegador <caminho>` (ou
+   `PLAYZIN_NAVEGADOR`). Os arquivos gerados vão para o git, junto com o jogo.
+   - Os `.ts` das músicas são lidos com o empacotador que o jogo já tem (rolldown no Vite 8, esbuild nos anteriores);
+     sem nenhum, o Node 22.6+ lê direto. O `playzin` continua sem dependências.
+   - Precisa de um Chrome, Edge ou Chromium instalado só para gerar (no Windows/Mac acha sozinho; no Linux, pelo PATH).
+   - Coloque o export no build do jogo (`"build": "playzin musicas && tsc -b && vite build"`): sem mudanças ele só
+     confere (meio segundo, sem abrir navegador), e o cartucho nunca sai com música velha.
+
+3. **O tocador** (`playzin/som`): `MusicLibrary.for(ctx)` lê o manifesto e baixa/decodifica cada arquivo quando
+   precisa (guarda as 3 últimas músicas; `pin(id)` segura uma, como a do menu); `new FilePlayer(lib, ctx, saída, id,
+   bpm)` toca com `start`, `pause`, `resume`, `stop(fade)`, `setTempo(rate)` e o relógio `beat`. A introdução toca uma
+   vez e o resto repete sem emenda. `setTempo` troca para a variante daquele andamento no próximo meio tempo (uma
+   mistura de 80 ms, mesmo tom); outro andamento acelera o próprio arquivo (o tom muda junto). Se o arquivo ainda não
+   chegou no `start`, espera até 3 s para começar do começo (`wait`); a música que não está no manifesto chama
+   `onMissing` (o Lutinha de Palito toca ao vivo no `npm run dev` e avisa no console).
+
+**Sem emenda na repetição.** O fim de cada compasso soa por cima do seguinte (o fim das notas, o prato). O export
+gera a introdução, a forma e mais um ou dois compassos da forma seguinte já somados, e o trecho que repete começa
+depois que o som da introdução sumiu: tocar do começo até o fim do trecho é a música exata, e voltar do fim para o
+começo do trecho cai no mesmo som. O ponto exato da emenda é escolhido depois de codificar, onde as duas codificações
+mais se parecem (o que sobra é menor que a diferença entre duas amostras vizinhas).
+
+Efeitos sonoros curtos continuam sintetizados na hora: são leves e precisam reagir ao jogo.
+O pacote `@playzin/som` (em `packages/som`) também tem o sintetizador ao vivo (`LivePlayer`, `renderBar`, `play`) e as
+peças que os efeitos usam (`oscNode`, `filterNode`).
 
 ## Controles Bluetooth
 

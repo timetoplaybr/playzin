@@ -6,6 +6,7 @@ import { MANIFEST_FILE, type CartridgeManifest } from '@playzin/shared';
 import { inspectCartridge, isFile } from './checks.js';
 import { resolveDevSlot } from './console-root.js';
 import { c, CliError, formatBytes, log } from './log.js';
+import { exportMusic, musicWarnings } from './musicas/command.js';
 import { createGame, humanize } from './new-game.js';
 import { loadProject, readManifest, relative, savePackageJson, slugify, writeManifest, type GameProject } from './project.js';
 
@@ -25,6 +26,8 @@ ${c.bold('Uso')} (dentro da pasta do jogo):
   playzin insert            compila e "insere" no console de desenvolvimento (dev-slot)
   playzin eject             remove este jogo do console de desenvolvimento
   playzin pack <destino>    compila, limpa o pendrive e grava o cartucho nele
+  playzin musicas           gera os arquivos das músicas (public/musicas/) a partir das músicas
+                            escritas como dados; só refaz as que mudaram ${c.dim('(precisa de Chrome/Edge/Chromium)')}
 
 ${c.bold('Opções')}
   --no-build                usa o build que já existe (build, insert, pack)
@@ -38,6 +41,11 @@ ${c.bold('Opções')}
   --no-git                  new: não cria o repositório git
   --all                     eject: remove todos os cartuchos do dev-slot
   --force                   init: sobrescreve o playzin.json · pack: grava mesmo com outros arquivos no pendrive
+  --pasta <pasta>           musicas: onde estão as músicas (padrão: src/game/audio/songs)
+  --todas                   musicas: gera todas de novo, mesmo as que não mudaram
+  --conferir                musicas: só confere se os arquivos estão em dia (erro se não estiverem)
+  --kbps <n>                musicas: qualidade do Opus em kbit/s (padrão 64)
+  --navegador <caminho>     musicas: o Chrome/Edge/Chromium a usar (padrão: o primeiro que achar)
 `;
 
 /** Pastas de sistema que o macOS/Windows criam em pendrives: nunca mexemos nelas. */
@@ -59,6 +67,12 @@ async function main(argv: string[]): Promise<void> {
       'no-git': { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
+      pasta: { type: 'string' },
+      todas: { type: 'boolean', default: false },
+      conferir: { type: 'boolean', default: false },
+      kbps: { type: 'string' },
+      navegador: { type: 'string' },
+      paralelo: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
       version: { type: 'boolean', short: 'v', default: false },
     },
@@ -83,11 +97,14 @@ async function main(argv: string[]): Promise<void> {
     case 'init':
       return init(loadProject(process.cwd(), opts.out), opts);
     case 'build':
-      return void build(loadProject(process.cwd(), opts.out), opts);
+      return void (await build(loadProject(process.cwd(), opts.out), opts));
     case 'check':
-      return void build(loadProject(process.cwd(), opts.out), { ...opts, build: false });
+      return void (await build(loadProject(process.cwd(), opts.out), { ...opts, build: false }));
     case 'insert':
       return insert(loadProject(process.cwd(), opts.out), opts);
+    case 'musicas':
+    case 'músicas':
+      return exportMusic(loadProject(process.cwd(), opts.out), opts);
     case 'eject':
       return eject(opts);
     case 'pack':
@@ -157,7 +174,7 @@ ${c.bold('Próximos passos')}
 
 // ---------------------------------------------------------------- build / check
 
-function build(project: GameProject, opts: { build: boolean }): CartridgeManifest {
+async function build(project: GameProject, opts: { build: boolean }): Promise<CartridgeManifest> {
   // A versão do package.json é a fonte da verdade: o playzin.json acompanha.
   const source = readManifest(project.manifestSource);
   if (project.pkg.version && source.version !== project.pkg.version) {
@@ -188,6 +205,7 @@ function build(project: GameProject, opts: { build: boolean }): CartridgeManifes
 
   const report = inspectCartridge(project.outDir);
   for (const w of report.warnings) log.warn(w);
+  for (const w of await musicWarnings(project)) log.warn(w);
   if (report.errors.length) {
     for (const e of report.errors) log.error(e);
     throw new CliError('O cartucho ainda não está pronto para o console.');
@@ -202,8 +220,8 @@ function build(project: GameProject, opts: { build: boolean }): CartridgeManifes
 
 // ---------------------------------------------------------------- insert / eject
 
-function insert(project: GameProject, opts: { build: boolean; slot?: string }): void {
-  const manifest = build(project, opts);
+async function insert(project: GameProject, opts: { build: boolean; slot?: string }): Promise<void> {
+  const manifest = await build(project, opts);
   const slot = resolveDevSlot(opts.slot);
   fs.mkdirSync(slot, { recursive: true });
   const dest = path.join(slot, manifest.id);
@@ -244,7 +262,7 @@ function eject(opts: { all: boolean; slot?: string; out: string }): void {
 
 // ---------------------------------------------------------------- pack
 
-function pack(project: GameProject, destination: string | undefined, opts: { build: boolean; force: boolean }): void {
+async function pack(project: GameProject, destination: string | undefined, opts: { build: boolean; force: boolean }): Promise<void> {
   if (!destination) {
     throw new CliError('Informe onde está o pendrive.', 'Ex.: npm run cartucho:pendrive -- /Volumes/PLAYZIN   (no Windows: E:\\)');
   }
@@ -276,7 +294,7 @@ function pack(project: GameProject, destination: string | undefined, opts: { bui
     );
   }
 
-  const manifest = build(project, opts);
+  const manifest = await build(project, opts);
 
   if (entries.length > 0) {
     const previous = isCartridge ? safeName(path.join(dest, MANIFEST_FILE)) : undefined;

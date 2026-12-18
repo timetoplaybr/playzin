@@ -7,13 +7,14 @@
   "workspaces": [
     "packages/shared",
     "packages/sdk",
+    "packages/som",
     "packages/cli",
     "packages/daemon",
     "packages/launcher",
     "cartridges/hello-playzin"
   ],
   "scripts": {
-    "build": "npm run build -w @playzin/shared && npm run build -w @playzin/sdk && npm run build -w playzin && npm run build -w @playzin/daemon && npm run build -w @playzin/launcher && npm run build -w hello-playzin",
+    "build": "npm run build -w @playzin/shared && npm run build -w @playzin/sdk && npm run build -w @playzin/som && npm run build -w playzin && npm run build -w @playzin/daemon && npm run build -w @playzin/launcher && npm run build -w hello-playzin",
     "start": "npm run build && npm run start -w @playzin/daemon",
     "start:simulado": "npm run build && npm run start -w @playzin/daemon -- --bluetooth=mock --wifi=mock",
     "dev:daemon": "npm run dev -w @playzin/daemon",
