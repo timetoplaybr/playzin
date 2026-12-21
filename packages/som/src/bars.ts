@@ -41,7 +41,7 @@ export async function renderBar(song: ParsedSong, bar: number, sampleRate: numbe
   const ctx = new OfflineAudioContext(1, Math.ceil(sampleRate * (pre + end + BAR_TAIL)), sampleRate);
   const out = ctx.createGain();
   out.connect(ctx.destination);
-  for (const e of ev) play(ctx, out, song.def.lead, e.kind, pre + (e.beat - beat0) * sec, e.dur * sec, e.midi, e.vel);
+  for (const e of ev) play(ctx, out, e.lead ?? song.def.lead, e.kind, pre + (e.beat - beat0) * sec, e.dur * sec, e.midi, e.vel);
   const full = await ctx.startRendering();
   const d = full.getChannelData(0);
   let n = d.length;

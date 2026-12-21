@@ -165,7 +165,7 @@ export class LivePlayer implements SongPlayer {
       const e = this.queue[this.qi];
       const at = this.t0 + e.beat * this.beatSec;
       if (at - this.t0 > ahead) break;
-      if (at >= ctx.currentTime - 0.02) play(ctx, this.out, song.def.lead, e.kind, at, e.dur * this.beatSec, e.midi, e.vel);
+      if (at >= ctx.currentTime - 0.02) play(ctx, this.out, e.lead ?? song.def.lead, e.kind, at, e.dur * this.beatSec, e.midi, e.vel);
       this.qi++;
     }
     if (this.qi > 256) {

@@ -1,18 +1,29 @@
-import type { Chord, ParsedSong, Style } from './song.js';
+import type { Chord, Lead, ParsedSong, Style } from './song.js';
 
 /**
  * O ACOMPANHAMENTO: o que cada estilo toca num compasso (baixo, acordes, bateria) e a lista de eventos de um trecho
  * da música (acompanhamento + melodia), já com o balanço do swing.
  */
 
-export type Kind = 'lead' | 'bass' | 'chord' | 'arp' | 'pad' | 'kick' | 'snare' | 'hat' | 'tom' | 'gong' | 'power' | 'chug' | 'crash' | 'sbass' | 'sarp' | 'spad' | 'zither' | 'block';
+export type Kind = 'lead' | 'bass' | 'chord' | 'arp' | 'pad' | 'kick' | 'snare' | 'hat' | 'tom' | 'gong' | 'power' | 'chug' | 'gnote' | 'crash' | 'sbass' | 'sarp' | 'spad' | 'zither' | 'block';
 export interface Ev {
   beat: number;
   dur: number;
   kind: Kind;
   midi?: number;
   vel: number;
+  /** instrumento de uma nota `lead` que não é o da melodia (o contracanto) */
+  lead?: Lead;
 }
+
+/** o que o riff substitui no acompanhamento do estilo: a guitarra e o baixo */
+const RIFF_REPLACES = new Set<Kind>(['power', 'chug', 'bass', 'sbass']);
+/** volume do contracanto (1 = o da melodia) */
+const COUNTER_VEL = 0.7;
+/** volume das notas do riff, por jeito de tocar */
+const RIFF_VEL = { mute: 0.95, open: 0.85, single: 0.9 } as const;
+/** volume do baixo que dobra o riff (1 = o do estilo) */
+const RIFF_BASS_VEL = 0.9;
 
 /** Acompanhamento de um compasso, conforme o estilo. */
 /** A nota grave do acorde de quinta da guitarra (entre Mi2 e Ré#3, a região das cordas graves). */
@@ -388,8 +399,28 @@ function accompaniment(style: Style, beats: number, b0: number, c: Chord): Ev[] 
 export function buildEvents(song: ParsedSong, fromBar: number, toBar: number): Ev[] {
   const { def } = song;
   const ev: Ev[] = [];
-  for (let bar = fromBar; bar < toBar; bar++) ev.push(...accompaniment(def.style, def.beats, bar * def.beats, song.chords[bar]));
+  for (let bar = fromBar; bar < toBar; bar++) {
+    const acc = accompaniment(def.style, def.beats, bar * def.beats, song.chords[bar]);
+    if (!song.riffBars.has(bar)) {
+      ev.push(...acc);
+      continue;
+    }
+    // compasso com riff: a guitarra e o baixo do estilo saem; o baixo (do tipo que o estilo usa) dobra o riff
+    const bassKind: Kind = acc.some((e) => e.kind === 'sbass') ? 'sbass' : 'bass';
+    ev.push(...acc.filter((e) => !RIFF_REPLACES.has(e.kind)));
+    for (const n of song.riff) {
+      if (n.bar !== bar) continue;
+      const kind: Kind = n.pick === 'open' ? 'power' : n.pick === 'single' ? 'gnote' : 'chug';
+      ev.push({ beat: n.beat, dur: n.dur, kind, midi: n.midi, vel: RIFF_VEL[n.pick] });
+      let b = n.midi - 12;
+      while (b < 28) b += 12; // (abaixo do Mi1 o baixo vira ronco)
+      ev.push({ beat: n.beat, dur: n.pick === 'mute' ? Math.min(n.dur, 0.45) : n.dur * 0.95, kind: bassKind, midi: b, vel: RIFF_BASS_VEL });
+    }
+  }
   for (const n of song.melody) if (n.bar >= fromBar && n.bar < toBar) ev.push({ beat: n.beat, dur: n.dur, kind: 'lead', midi: n.midi, vel: 1 });
+  const counter = def.counter ?? def.lead;
+  for (const n of song.counter)
+    if (n.bar >= fromBar && n.bar < toBar) ev.push({ beat: n.beat, dur: n.dur, kind: 'lead', midi: n.midi, vel: COUNTER_VEL, lead: counter });
   if (def.swing) {
     // colcheias "balançadas": o que cai na metade do tempo passa para 2/3 do tempo
     const sw = (x: number) => {

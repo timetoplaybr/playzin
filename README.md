@@ -344,6 +344,13 @@ Sintetizar música ao vivo no navegador pesa no Raspberry Pi (o som picota). Por
    };
    ```
 
+   Cada seção pode ter ainda duas linhas opcionais, na mesma escrita da melodia (um compasso por acorde):
+   - `riff`: a **guitarra base** nota a nota (escreva entre Mi2 e Mi4). `D3:0.5` = abafada, `D3!:1` = acorde de
+     quinta aberto, `D3*:0.5` = nota solta aberta. O baixo dobra o riff uma oitava abaixo e, nesses compassos, os dois
+     tomam o lugar da guitarra e do baixo do estilo (bateria, arpejo e "cama" continuam).
+   - `counter`: um **contracanto**, tocado pelo instrumento `counter` da música (sem ele, o mesmo da melodia), um
+     pouco mais baixo que a melodia. O `stab` (batida curta de sintetizador em oitava) é bom para isso.
+
 2. **O export** — `npx playzin musicas` (no jogo, como script: `"musicas": "playzin musicas"`) — lê todas as músicas
    da pasta, gera cada uma com o sintetizador num Chrome/Edge/Chromium **sem janela** (o mesmo motor de áudio do
    console) e grava `public/musicas/<id>.ogg` (Ogg Opus, mono, 64 kbit/s; variantes em `<id>@1.25.ogg`) e o manifesto

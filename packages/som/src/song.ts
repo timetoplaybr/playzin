@@ -21,13 +21,28 @@ export const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
 export type Style = 'waltz' | 'polka' | 'dance' | 'boss' | 'ballad' | 'desert' | 'calypso' | 'musette' | 'march'
   | 'folk' | 'gallop' | 'island' | 'wind' | 'gamelan' | 'celtic' | 'swing' | 'martial' | 'winter' | 'rock' | 'hardrock' | 'cyber' | 'cyberrock' | 'cyberrun' | 'dojo' | 'bossa';
-export type Lead = 'flute' | 'square' | 'pulse' | 'steel' | 'accordion' | 'whistle' | 'pluck' | 'pipes' | 'clarinet' | 'erhu' | 'celesta' | 'guitar' | 'synth';
+export type Lead = 'flute' | 'square' | 'pulse' | 'steel' | 'accordion' | 'whistle' | 'pluck' | 'pipes' | 'clarinet' | 'erhu' | 'celesta' | 'guitar' | 'synth' | 'stab';
 
 export interface SectionDef {
   /** um acorde por compasso, separados por espaço ('|' é ignorado): 'F Dm Bb C' (m = menor, dim = diminuto) */
   chords: string;
   /** notas da melodia, compassos separados por '|': 'A4:1 C5:1 F5:1 | A5:2 G5:1' — 'r:1' = pausa (duração em tempos) */
   melody: string;
+  /**
+   * opcional: RIFF da guitarra base, escrito nota a nota como a melodia (um compasso por acorde). A nota é a mais grave
+   * da guitarra (escreva entre Mi2 e Mi4); o baixo dobra o riff uma oitava abaixo. Nos compassos com riff, ele toma o
+   * lugar da guitarra e do baixo que o estilo tocaria (a bateria, o arpejo e a "cama" continuam).
+   *  - 'D3:0.5' = abafada (palm mute: curta e escura, com a quinta)
+   *  - 'D3!:1'  = acorde de quinta aberto, soando a duração toda (os acentos)
+   *  - 'D3*:0.5' = nota solta aberta, sem a quinta (escalas, cromatismos, "solinhos" graves)
+   * Deixe um compasso só com 'r:4' para a guitarra ficar quieta nele (o baixo também).
+   */
+  riff?: string;
+  /**
+   * opcional: CONTRACANTO, uma segunda voz por cima ou por baixo da melodia (mesma escrita, um compasso por acorde),
+   * tocada pelo instrumento `counter` da música, um pouco mais baixa que a melodia.
+   */
+  counter?: string;
 }
 
 export interface SongDef {
@@ -46,6 +61,8 @@ export interface SongDef {
   form: string[];
   /** repete a forma para sempre (depois da introdução) */
   loop?: boolean;
+  /** instrumento do contracanto das seções (`counter`); sem ele, o mesmo da melodia */
+  counter?: Lead;
   /** volume desta música (1 = normal), para todas soarem parecidas */
   volume?: number;
   /** balanço de jazz: as colcheias do contratempo atrasam (tocam em 2/3 do tempo) */
@@ -68,6 +85,18 @@ export interface MelodyNote {
   part: number;
 }
 
+/** Como a guitarra base toca uma nota do riff. */
+export type Pick = 'mute' | 'open' | 'single';
+
+export interface RiffNote {
+  beat: number;
+  dur: number;
+  /** a nota mais grave (o acorde de quinta é montado a partir dela) */
+  midi: number;
+  pick: Pick;
+  bar: number;
+}
+
 export interface Chord {
   root: number;
   tones: number[];
@@ -78,6 +107,12 @@ export interface ParsedSong {
   beatSec: number;
   /** melodia de UMA passada pela forma */
   melody: MelodyNote[];
+  /** contracanto de uma passada (vazio se nenhuma seção tiver) */
+  counter: MelodyNote[];
+  /** riff da guitarra base de uma passada (vazio se nenhuma seção tiver) */
+  riff: RiffNote[];
+  /** compassos (contando a introdução) em que há riff: neles o estilo não toca guitarra nem baixo */
+  riffBars: Set<number>;
   /** acorde de cada compasso de uma passada (introdução incluída) */
   chords: Chord[];
   introBeats: number;
@@ -102,8 +137,46 @@ function parseChord(s: string): Chord {
   return { root, tones };
 }
 
+const PICKS: Record<string, Pick> = { '': 'mute', '!': 'open', '*': 'single' };
+
+/**
+ * Lê uma linha de notas (melodia, contracanto ou riff) de uma seção: chama `put` para cada nota com o compasso e o
+ * tempo de início (contando a introdução) e confere se cada compasso fecha.
+ */
+function readLine(
+  def: SongDef,
+  where: string,
+  text: string,
+  firstBar: number,
+  warnings: string[],
+  put: (bar: number, beat: number, dur: number, note: string, mark: string) => void,
+) {
+  const bars = text.split('|').map((b) => b.trim());
+  bars.forEach((b, i) => {
+    let t = 0;
+    for (const tok of b.split(/\s+/).filter(Boolean)) {
+      const [n, d] = tok.split(':');
+      const dur = Number(d);
+      if (!(dur > 0)) {
+        warnings.push(`${def.id}/${where} compasso ${i + 1}: duração inválida em "${tok}"`);
+        continue;
+      }
+      if (n !== 'r') {
+        const m = /^(.+?)([!*]?)$/.exec(n)!;
+        put(firstBar + i, (firstBar + i) * def.beats + t, dur, m[1], m[2]);
+      }
+      t += dur;
+    }
+    if (Math.abs(t - def.beats) > 1e-6) warnings.push(`${def.id}/${where} compasso ${i + 1}: ${t} tempos`);
+  });
+  return bars.length;
+}
+
 export function parseSong(def: SongDef): ParsedSong {
   const melody: MelodyNote[] = [];
+  const counter: MelodyNote[] = [];
+  const riff: RiffNote[] = [];
+  const riffBars = new Set<number>();
   const chords: Chord[] = [];
   const warnings: string[] = [];
   const introBeats = def.intro * def.beats;
@@ -113,22 +186,37 @@ export function parseSong(def: SongDef): ParsedSong {
   def.form.forEach((name, part) => {
     const sec = def.sections[name];
     const cs = sec.chords.split(/[\s|]+/).filter(Boolean).map(parseChord);
-    const bars = sec.melody.split('|').map((b) => b.trim());
-    if (cs.length !== bars.length) warnings.push(`${def.id}/${name}: ${cs.length} acordes x ${bars.length} compassos`);
-    bars.forEach((b, i) => {
-      let t = 0;
-      for (const tok of b.split(/\s+/).filter(Boolean)) {
-        const [n, d] = tok.split(':');
-        const dur = Number(d);
-        if (n !== 'r') melody.push({ beat: bar * def.beats + t, dur, midi: midi(n), bar, part });
-        t += dur;
-      }
-      if (Math.abs(t - def.beats) > 1e-6) warnings.push(`${def.id}/${name} compasso ${i + 1}: ${t} tempos`);
-      chords[bar++] = cs[i] ?? cs[cs.length - 1];
-    });
+    const n = readLine(def, name, sec.melody, bar, warnings, (b, beat, dur, note) => melody.push({ beat, dur, midi: midi(note), bar: b, part }));
+    if (cs.length !== n) warnings.push(`${def.id}/${name}: ${cs.length} acordes x ${n} compassos`);
+    if (sec.counter !== undefined) {
+      const k = readLine(def, `${name} (contracanto)`, sec.counter, bar, warnings, (b, beat, dur, note) =>
+        counter.push({ beat, dur, midi: midi(note), bar: b, part }),
+      );
+      if (k !== n) warnings.push(`${def.id}/${name}: contracanto com ${k} compassos x ${n} da melodia`);
+    }
+    if (sec.riff !== undefined) {
+      const k = readLine(def, `${name} (riff)`, sec.riff, bar, warnings, (b, beat, dur, note, mark) =>
+        riff.push({ beat, dur, midi: midi(note), pick: PICKS[mark], bar: b }),
+      );
+      if (k !== n) warnings.push(`${def.id}/${name}: riff com ${k} compassos x ${n} da melodia`);
+      for (let i = 0; i < Math.min(k, n); i++) riffBars.add(bar + i);
+    }
+    for (let i = 0; i < n; i++) chords[bar++] = cs[i] ?? cs[cs.length - 1];
   });
   const totalBeats = bar * def.beats;
-  return { def, beatSec: 60 / def.bpm, melody, chords, introBeats, bodyBeats: totalBeats - introBeats, totalBeats, warnings };
+  return {
+    def,
+    beatSec: 60 / def.bpm,
+    melody,
+    counter,
+    riff,
+    riffBars,
+    chords,
+    introBeats,
+    bodyBeats: totalBeats - introBeats,
+    totalBeats,
+    warnings,
+  };
 }
 
 /** A mesma música em outro andamento (`rate` 1.25 = 25% mais rápida): é assim que as variantes são geradas. */
@@ -200,6 +288,7 @@ export function jingleOf(def: SongDef): SongDef {
     intro: 0,
     loop: false,
     variants: undefined,
+    // (só a melodia: o riff e o contracanto ficam de fora da vinheta)
     sections: { j: { chords: `${chords[0] ?? 'C'} ${chords[1] ?? chords[0] ?? 'C'} ${chords[0] ?? 'C'}`, melody: `${bars[0]} | ${bars[1] ?? bars[0]} | ${first}:${def.beats}` } },
     form: ['j'],
   };

@@ -405,6 +405,38 @@ export function play(ctx: BaseAudioContext, out: AudioNode, lead: Lead, kind: Ki
           lfo.start(t);
           lfo.stop(t + dur + 0.3);
         }
+      } else if (lead === 'stab') {
+        // stab de sintetizador (o "golpe" das trilhas de ação): serrilhadas desafinadas dobradas na oitava, filtro que
+        // abre e fecha rápido e o som caindo logo, mesmo nas notas longas (é ataque, não sustentação)
+        const fall = Math.min(0.25, dur);
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.085 * vel, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.03 * vel, t + fall);
+        g.gain.setValueAtTime(0.03 * vel, t + Math.max(fall, dur));
+        g.gain.linearRampToValueAtTime(0, t + Math.max(fall, dur) + 0.08);
+        const lp = filterNode(ctx);
+        lp.type = 'lowpass';
+        lp.Q.value = 5;
+        lp.frequency.setValueAtTime(7000, t);
+        lp.frequency.exponentialRampToValueAtTime(900, t + 0.2);
+        lp.connect(g);
+        // [onda, semitons, desafinação em cents, volume]
+        for (const [type, semi, cents, amp] of [
+          ['sawtooth', 0, -8, 0.4],
+          ['sawtooth', 0, 8, 0.4],
+          ['sawtooth', 12, 0, 0.3],
+          ['square', -12, 0, 0.2],
+        ] as const) {
+          const o = oscNode(ctx);
+          o.type = type;
+          o.frequency.value = hz(m + semi);
+          o.detune.value = cents;
+          const a = ctx.createGain();
+          a.gain.value = amp;
+          o.connect(a).connect(lp);
+          o.start(t);
+          o.stop(t + Math.max(fall, dur) + 0.2);
+        }
       } else if (lead === 'square') {
         env(0.07 * vel, 0.01, 0.05, 0.7);
         osc('square', hz(m));
@@ -455,6 +487,11 @@ export function play(ctx: BaseAudioContext, out: AudioNode, lead: Lead, kind: Ki
       g.gain.setValueAtTime(0.06 * vel, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
       guitar(ctx, g, [hz(m), hz(m + 7)], t, t + 0.2, 1000);
+      break;
+    case 'gnote':
+      // nota solta da guitarra base, aberta e sem a quinta (as escalas e cromatismos dos riffs)
+      env(0.05 * vel, 0.004, 0.06, 0.7);
+      guitar(ctx, g, [hz(m), hz(m) * 1.004], t, t + dur + 0.3, 2200);
       break;
     case 'sbass': {
       // baixo de sintetizador: serrilhada grossa + quadrada uma oitava abaixo, filtro que fecha rápido ("pulsado")
